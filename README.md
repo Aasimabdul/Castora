@@ -22,7 +22,7 @@ Castora is designed around a local video library, a distraction-free full-screen
 
 ## Current implementation status
 
-The initial Android project, permission flow, folder-grouped MediaStore video listing, and full-screen local playback foundation are in place. Device discovery and real receiver playback/control integrations are not complete yet. The device picker intentionally does **not** show fake devices or claim a connection. Google Cast requires a compatible Cast receiver; DLNA / UPnP support depends on the TV exposing a compatible media-renderer service.
+The initial Android project includes the first-launch video permission flow, folder-grouped MediaStore listing, full-screen local playback, SSDP discovery for DLNA / UPnP MediaRenderers, a Google Cast SDK device picker, LAN streaming for local media, and initial DLNA AVTransport / Cast playback commands. The remote screen has Cast playback controls and audio/subtitle selection when the active receiver reports selectable tracks. DLNA volume, seek, audio and subtitle capabilities vary by TV and still need receiver-specific validation. No fake devices are shown as connected. Google Cast requires a compatible Cast receiver; a TV that only supports DLNA will not appear as a Google Cast receiver.
 
 The [Figma UI concept](https://www.figma.com/design/qs2GoJBcW7ZGxXloQsoYrw) contains editable layouts for the library, player, device picker, and remote-control screens.
 
