@@ -323,8 +323,8 @@ private fun DevicePickerScreen(onBack: () -> Unit) {
         runCatching { castContext?.sessionManager?.currentCastSession?.castDevice?.friendlyName }.getOrNull()
     }
 
-    LaunchedEffect(Unit) {
-        scanning = true
+    LaunchedEffect(scanning) {
+        if (!scanning) return@LaunchedEffect
         scanError = false
         try {
             devices = withContext(Dispatchers.IO) { DlnaDiscovery.discover(context) }
