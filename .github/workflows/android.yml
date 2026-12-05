@@ -3,6 +3,7 @@ name: Android CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,6 +11,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -21,10 +24,18 @@ jobs:
           gradle-version: 8.11.1
       - name: Build debug and optimized release APKs
         run: gradle assembleDebug assembleRelease
-      - name: Upload APKs
+      - name: Publish separate APK files to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Castora ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            app/build/outputs/apk/release/*.apk
+      - name: Upload APK build artifact for CI inspection
         uses: actions/upload-artifact@v4
         with:
-          name: castora-android-apks
+          name: castora-android-build
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
