@@ -36,7 +36,7 @@ object DlnaController {
             readTimeout = 4_000
             doOutput = true
             setRequestProperty("Content-Type", "text/xml; charset=utf-8")
-            setRequestProperty("SOAPACTION", "\" ${device.serviceType}#$name \"".trim())
+            setRequestProperty("SOAPACTION", "\\\"${device.serviceType}#$name\\\"")
         }
         try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
@@ -52,7 +52,7 @@ object DlnaController {
     }
 
     private fun didl(title: String, url: String, mimeType: String): String =
-        """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${escape(title)}</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:\${escape(mimeType)}:*">${escape(url)}</res></item></DIDL-Lite>"""
+        """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${escape(title)}</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:${escape(mimeType)}:*">${escape(url)}</res></item></DIDL-Lite>"""
 
     private fun escape(value: String): String = value
         .replace("&", "&amp;")
