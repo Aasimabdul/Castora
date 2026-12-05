@@ -48,7 +48,7 @@ object DlnaDiscovery {
         try {
             MulticastSocket(null).use { socket ->
                 socket.reuseAddress = true
-                socket.bind(java.net.InetSocketAddress(SSDP_PORT))
+                socket.bind(java.net.InetSocketAddress(0))
                 socket.soTimeout = 250
                 val buffer = ByteArray(8_192)
                 val address = InetAddress.getByName(SSDP_ADDRESS)
