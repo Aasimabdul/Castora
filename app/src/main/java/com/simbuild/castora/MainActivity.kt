@@ -570,7 +570,7 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
             Text("‹", color = PrimaryText, fontSize = 28.sp, modifier = Modifier.clickable(onClick = onBack))
             Column(Modifier.weight(1f)) {
                 Text("Devices", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text("Same Wi-Fi network", color = MutedText, fontSize = 12.sp)
+                Text("Same local network · phone hotspot supported", color = MutedText, fontSize = 12.sp)
             }
             Text("↻", color = Cyan, fontSize = 22.sp, modifier = Modifier.clickable {
                 scanning = true
@@ -610,14 +610,14 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
             scanning -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator(color = Cyan)
-                    Text("Searching your local network", color = MutedText, fontSize = 12.sp)
+                    Text("Searching Wi-Fi and hotspot network interfaces", color = MutedText, fontSize = 12.sp)
                 }
             }
             devices.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Cast, null, tint = MutedText, modifier = Modifier.size(34.dp))
                     Text(if (scanError) "Couldn’t scan the network" else "No DLNA devices found", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Text("Check that your TV and phone use the same Wi-Fi.", color = MutedText, fontSize = 12.sp)
+                    Text("For Beam on your laptop: connect it to this phone hotspot, start Beam DLNA receiver, then scan again. Some hotspot firmware blocks device discovery.", color = MutedText, fontSize = 12.sp)
                     TextButton(onClick = {
                         scanning = true
                         scanError = false
