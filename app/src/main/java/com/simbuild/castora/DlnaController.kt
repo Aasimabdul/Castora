@@ -12,7 +12,7 @@ object DlnaController {
         action(
             device,
             "SetAVTransportURI",
-            "<CurrentURI>${escape(mediaUrl)}</CurrentURI><CurrentURIMetaData>${escape(didl(title, mediaUrl))}</CurrentURIMetaData>"
+            "<CurrentURI>${escape(mediaUrl)}</CurrentURI><CurrentURIMetaData>${escape(didl(title, mediaUrl, mimeType))}</CurrentURIMetaData>"
         )
         action(device, "Play", "<Speed>1</Speed>")
     }
