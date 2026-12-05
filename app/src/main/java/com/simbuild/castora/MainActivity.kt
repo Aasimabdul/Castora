@@ -601,7 +601,7 @@ private fun RemoteControlScreen(
                 if (!castConnected || audioTracks.isEmpty()) Text("The connected receiver has not reported selectable audio tracks.", color = MutedText)
                 else Column { audioTracks.forEach { track ->
                     TextButton(onClick = {
-                        CastMediaSender.activateTrack(context, track.trackId, MediaTrack.TYPE_AUDIO)
+                        CastMediaSender.activateTrack(context, track.id, MediaTrack.TYPE_AUDIO)
                         showAudioPicker = false
                     }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Audio track ${track.trackId}" }) }
                 } }
