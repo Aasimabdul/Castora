@@ -1,10 +1,10 @@
 package com.simbuild.castora
 
 import android.content.Context
-import android.net.wifi.WifiManager
 import android.net.Uri
 import fi.iki.elonen.NanoHTTPD
-import java.io.InputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -32,11 +32,29 @@ object LocalMediaHttpServer {
             mimeType = appContext.contentResolver.getType(video.uri) ?: "video/mp4",
             length = video.sizeBytes
         )
-        val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val ip = wifi.connectionInfo.ipAddress
-        val host = listOf(ip and 0xff, ip shr 8 and 0xff, ip shr 16 and 0xff, ip shr 24 and 0xff).joinToString(".")
-        require(host != "0.0.0.0") { "Connect to Wi-Fi before sending a local video." }
-        return "http://$host:${active.listeningPort}/media/$token"
+        // WifiManager.connectionInfo.ipAddress is often 0.0.0.0 when this phone
+        // is hosting a hotspot. Enumerate assigned IPv4 addresses instead.
+        val addresses = runCatching {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { networkInterface ->
+                    networkInterface.inetAddresses.toList()
+                        .filterIsInstance<Inet4Address>()
+                        .filter { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                        .map { address -> networkInterface.name.lowercase() to address.hostAddress }
+                }
+        }.getOrDefault(emptyList())
+
+        // Prefer common Android Wi-Fi/hotspot interface names; then fall back to
+        // any private IPv4 interface. The HTTP server listens on all interfaces.
+        val host = addresses.firstOrNull { (name, _) ->
+            name.contains("wlan") || name.contains("ap") || name.contains("wifi")
+        }?.second ?: addresses.firstOrNull()?.second
+
+        require(!host.isNullOrBlank()) {
+            "No local IPv4 address found. Turn on the phone hotspot and connect the receiver to it."
+        }
+        return "http://$"+"host:${active.listeningPort}/media/$token"
     }
 
     private class MediaServer(private val context: Context) : NanoHTTPD(0) {
