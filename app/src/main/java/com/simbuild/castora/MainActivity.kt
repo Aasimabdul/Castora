@@ -127,6 +127,7 @@ private fun CastoraApp() {
     var selectedVideo by remember { mutableStateOf<LocalVideo?>(null) }
     var currentVideo by remember { mutableStateOf<LocalVideo?>(null) }
     var activeDlnaDevice by remember { mutableStateOf<DlnaDevice?>(null) }
+    var dlnaConnected by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
     var showRemote by remember { mutableStateOf(false) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
@@ -167,6 +168,7 @@ private fun CastoraApp() {
         when {
             showRemote -> RemoteControlScreen(
                 device = activeDlnaDevice,
+                connected = dlnaConnected,
                 video = currentVideo,
                 onBack = { showRemote = false },
                 onBrowseVideos = { showRemote = false }
@@ -179,6 +181,7 @@ private fun CastoraApp() {
                 onBack = { showDevices = false },
                 onDlnaDeviceSelected = { device ->
                     activeDlnaDevice = device
+                    dlnaConnected = false
                     currentVideo = null
                     showDevices = false
                     showRemote = true
@@ -209,6 +212,7 @@ private fun CastoraApp() {
                                         context.contentResolver.getType(video.uri) ?: "video/mp4"
                                     )
                                 }
+                                dlnaConnected = true
                                 showRemote = true
                             } catch (_: Exception) {
                                 // If a renderer rejects the handoff, preserve the expected direct local playback path.
@@ -472,6 +476,7 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
 @Composable
 private fun RemoteControlScreen(
     device: DlnaDevice?,
+    connected: Boolean,
     video: LocalVideo?,
     onBack: () -> Unit,
     onBrowseVideos: () -> Unit
@@ -506,9 +511,9 @@ private fun RemoteControlScreen(
 
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("CONNECTED TO", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                Text(if (castConnected || connected) "CONNECTED TO" else "SELECTED DEVICE", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 Text(castName ?: device?.name ?: "No active device", color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (castConnected) "Google Cast" else if (device != null) "DLNA / UPnP" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
+                Text(if (castConnected) "Google Cast" else if (connected) "DLNA / UPnP · connected" else if (device != null) "DLNA / UPnP · select a video to connect" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
             }
         }
 
