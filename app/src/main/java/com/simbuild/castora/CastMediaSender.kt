@@ -62,8 +62,8 @@ object CastMediaSender {
             val tracks = client.mediaStatus?.mediaInfo?.mediaTracks.orEmpty()
             val active = client.mediaStatus?.activeTrackIds?.toSet().orEmpty()
             val retained = tracks.filter { track ->
-                track.type != trackType && track.trackId in active
-            }.map { it.trackId }.toMutableSet()
+                track.type != trackType && track.id in active
+            }.map { it.id }.toMutableSet()
             if (trackId != null) retained.add(trackId)
             client.setActiveMediaTracks(retained.toLongArray())
         }
