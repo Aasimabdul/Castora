@@ -5,7 +5,7 @@ import java.net.URL
 
 /** Minimal UPnP AVTransport SOAP commands for a discovered MediaRenderer. */
 object DlnaController {
-    fun play(device: DlnaDevice, mediaUrl: String, title: String) {
+    fun play(device: DlnaDevice, mediaUrl: String, title: String, mimeType: String = "video/mp4") {
         require(device.controlUrl.isNotBlank() && device.serviceType.isNotBlank()) {
             "This DLNA device did not advertise an AVTransport control service."
         }
@@ -51,8 +51,8 @@ object DlnaController {
         }
     }
 
-    private fun didl(title: String, url: String): String =
-        """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${escape(title)}</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:video/mp4:*">${escape(url)}</res></item></DIDL-Lite>"""
+    private fun didl(title: String, url: String, mimeType: String): String =
+        """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>${escape(title)}</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo="http-get:*:\${escape(mimeType)}:*">${escape(url)}</res></item></DIDL-Lite>"""
 
     private fun escape(value: String): String = value
         .replace("&", "&amp;")
