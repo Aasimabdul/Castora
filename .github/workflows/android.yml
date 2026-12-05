@@ -34,7 +34,7 @@ jobs:
           generate_release_notes: true
           files: |
             app/build/outputs/apk/release/*.apk
-      - name: Upload APK build artifact for CI inspection
+      - name: Upload APK build artifact for CI inspection [release]
         if: always()
         uses: actions/upload-artifact@v4
         with:
