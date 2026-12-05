@@ -542,7 +542,7 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
 
         HorizontalDivider(color = PanelAlt)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("DLNA / UPnP", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("DLNA", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(if (scanning) "Scanning…" else "${devices.size} found", color = MutedText, fontSize = 11.sp)
         }
         when {
@@ -570,7 +570,7 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
                             Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(23.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(device.name, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOf(device.manufacturer, "DLNA / UPnP").filter { it.isNotBlank() }.joinToString(" · "), color = MutedText, fontSize = 11.sp)
+                                Text(listOf(device.manufacturer, "DLNA").filter { it.isNotBlank() }.joinToString(" · "), color = MutedText, fontSize = 11.sp)
                             }
                             Text("Connect", color = Cyan, fontSize = 11.sp)
                         }
@@ -622,7 +622,7 @@ private fun RemoteControlScreen(
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(if (castConnected || connected) "CONNECTED TO" else "SELECTED DEVICE", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 Text(castName ?: device?.name ?: "No active device", color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (castConnected) "Google Cast" else if (connected) "DLNA / UPnP · connected" else if (device != null) "DLNA / UPnP · select a video to connect" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
+                Text(if (castConnected) "Google Cast" else if (connected) "DLNA · connected" else if (device != null) "DLNA · select a video to connect" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
             }
         }
 
