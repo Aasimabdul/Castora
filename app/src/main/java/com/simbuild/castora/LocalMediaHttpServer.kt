@@ -54,7 +54,7 @@ object LocalMediaHttpServer {
         require(!host.isNullOrBlank()) {
             "No local IPv4 address found. Turn on the phone hotspot and connect the receiver to it."
         }
-        return "http://$"+"host:${active.listeningPort}/media/$token"
+        return "http://${host}:${active.listeningPort}/media/${token}"
     }
 
     private class MediaServer(private val context: Context) : NanoHTTPD(0) {
