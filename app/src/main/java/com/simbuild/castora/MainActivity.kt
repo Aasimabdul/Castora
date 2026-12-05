@@ -90,6 +90,24 @@ private var Cyan = Color(0xFF55E6E0)
 private var PrimaryText = Color(0xFFF3F7FC)
 private var MutedText = Color(0xFF9BAABD)
 
+private fun applyPalette(light: Boolean) {
+    if (light) {
+        Night = Color(0xFFF5F7FA)
+        Panel = Color(0xFFFFFFFF)
+        PanelAlt = Color(0xFFEAF0F6)
+        Cyan = Color(0xFF087F8C)
+        PrimaryText = Color(0xFF17212F)
+        MutedText = Color(0xFF5E6B7A)
+    } else {
+        Night = Color(0xFF080D18)
+        Panel = Color(0xFF111A29)
+        PanelAlt = Color(0xFF182538)
+        Cyan = Color(0xFF55E6E0)
+        PrimaryText = Color(0xFFF3F7FC)
+        MutedText = Color(0xFF9BAABD)
+    }
+}
+
 data class LocalVideo(
     val id: Long,
     val name: String,
