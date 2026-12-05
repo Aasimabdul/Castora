@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
 private fun CastoraApp() {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var hasPermission by remember { mutableStateOf(hasVideoPermission()) }
+    var hasPermission by remember { mutableStateOf((context as? ComponentActivity)?.hasVideoPermission() == true) }
     var permissionAsked by remember { mutableStateOf(false) }
     var videos by remember { mutableStateOf<List<LocalVideo>>(emptyList()) }
     var selectedVideo by remember { mutableStateOf<LocalVideo?>(null) }
@@ -477,6 +477,7 @@ private fun RemoteControlScreen(
     onBrowseVideos: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val castConnected = CastMediaSender.isConnected(context)
     val castName = CastMediaSender.connectedDeviceName(context)
     var playing by remember { mutableStateOf(true) }
@@ -537,8 +538,7 @@ private fun RemoteControlScreen(
                     if (castConnected) {
                         if (playing) CastMediaSender.resume(context) else CastMediaSender.pause(context)
                     } else if (device != null) {
-                        androidx.compose.runtime.LaunchedEffect(Unit) { }
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                             runCatching { if (playing) DlnaController.resume(device) else DlnaController.pause(device) }
                         }
                     }
@@ -587,7 +587,7 @@ private fun RemoteControlScreen(
         Spacer(Modifier.weight(1f))
         TextButton(onClick = {
             if (castConnected) CastMediaSender.stop(context)
-            if (device != null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { DlnaController.stop(device) } }
+            if (device != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { DlnaController.stop(device) } }
             notice = "Stop command sent."
         }) { Text("Stop playback", color = MutedText) }
     }
