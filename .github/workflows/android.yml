@@ -25,10 +25,12 @@ jobs:
       - name: Build debug and optimized release APKs
         run: gradle assembleDebug assembleRelease
       - name: Publish separate APK files to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
         uses: softprops/action-gh-release@v2
         with:
-          name: Castora ${{ github.ref_name }}
+          name: Castora ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             app/build/outputs/apk/release/*.apk
