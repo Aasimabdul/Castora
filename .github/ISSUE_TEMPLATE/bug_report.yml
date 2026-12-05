@@ -1,0 +1,52 @@
+name: Bug report
+description: Report a reproducible Castora issue
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please do not include passwords, private network details, or personal media.
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: Samsung Galaxy ... / Android ...
+    validations:
+      required: true
+  - type: input
+    id: receiver
+    attributes:
+      label: TV / receiver model
+      placeholder: Brand and model
+    validations:
+      required: true
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Casting protocol
+      options:
+        - Google Cast
+        - DLNA / UPnP
+        - Both / unsure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: Numbered steps
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual result
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Optional logs / screenshot description
+      description: Remove private information before sharing.
+    validations:
+      required: false
