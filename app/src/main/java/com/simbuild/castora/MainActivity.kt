@@ -336,7 +336,7 @@ private fun LibraryScreen(
 ) {
     val folders = remember(videos) { videos.groupBy { it.folder }.toSortedMap(String.CASE_INSENSITIVE_ORDER) }
     Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 20.dp),
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Spacer(Modifier.height(8.dp))
@@ -483,7 +483,7 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
     }
 
     Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp),
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -559,7 +559,7 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
                 }
             }
         }
-        Text("Device discovery is active. Playback handoff and remote commands are the next integration step; a device is never marked connected just because it was discovered.", color = MutedText, fontSize = 11.sp)
+        Text("Discovery is not the same as connection. Select a DLNA receiver, then choose a video to send.", color = MutedText, fontSize = 11.sp)
     }
 }
 
