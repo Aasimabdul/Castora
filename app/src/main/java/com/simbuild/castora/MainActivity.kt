@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.mediarouter.app.MediaRouteButton
+import com.google.android.gms.cast.framework.CastButtonFactory
+import com.google.android.gms.cast.framework.CastContext
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -309,24 +312,107 @@ private fun PermissionScreen(onGrant: () -> Unit) {
 
 @Composable
 private fun DevicePickerScreen(onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val context = LocalContext.current
+    var devices by remember { mutableStateOf<List<DlnaDevice>>(emptyList()) }
+    var scanning by remember { mutableStateOf(true) }
+    var scanError by remember { mutableStateOf(false) }
+    val castContext = remember {
+        runCatching { CastContext.getSharedInstance(context) }.getOrNull()
+    }
+    val connectedCastName = remember(castContext) {
+        runCatching { castContext?.sessionManager?.currentCastSession?.castDevice?.friendlyName }.getOrNull()
+    }
+
+    LaunchedEffect(Unit) {
+        scanning = true
+        scanError = false
+        try {
+            devices = withContext(Dispatchers.IO) { DlnaDiscovery.discover(context) }
+        } catch (_: Exception) {
+            scanError = true
+        } finally {
+            scanning = false
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("‹", color = PrimaryText, fontSize = 28.sp, modifier = Modifier.clickable(onClick = onBack))
-            Text("Devices", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f)) {
+                Text("Devices", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text("Same Wi-Fi network", color = MutedText, fontSize = 12.sp)
+            }
+            Text("↻", color = Cyan, fontSize = 22.sp, modifier = Modifier.clickable {
+                scanning = true
+                scanError = false
+            })
         }
-        Text("Same Wi-Fi network", color = MutedText, fontSize = 13.sp)
+
+        Text("GOOGLE CAST", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(30.dp))
-                Text("Device discovery is being connected", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Text("This screen will list real DLNA / UPnP and Google Cast devices separately. No demo devices are shown as connected.", color = MutedText, fontSize = 13.sp)
+            Row(
+                Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(24.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(connectedCastName ?: "Chromecast and Cast TVs", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(if (connectedCastName != null) "Connected through Google Cast" else "Device picker provided by Google Cast SDK", color = MutedText, fontSize = 11.sp)
+                }
+                AndroidView(
+                    modifier = Modifier.size(44.dp),
+                    factory = { viewContext ->
+                        MediaRouteButton(viewContext).apply {
+                            runCatching { CastButtonFactory.setUpMediaRouteButton(viewContext, this) }
+                        }
+                    }
+                )
             }
         }
+
         HorizontalDivider(color = PanelAlt)
-        Text("DLNA / UPnP", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text("Network media renderers", color = MutedText, fontSize = 12.sp)
-        Text("Google Cast", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text("Chromecast and Cast-enabled TVs", color = MutedText, fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("DLNA / UPnP", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(if (scanning) "Scanning…" else "${devices.size} found", color = MutedText, fontSize = 11.sp)
+        }
+        when {
+            scanning -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(color = Cyan)
+                    Text("Searching your local network", color = MutedText, fontSize = 12.sp)
+                }
+            }
+            devices.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Cast, null, tint = MutedText, modifier = Modifier.size(34.dp))
+                    Text(if (scanError) "Couldn’t scan the network" else "No DLNA devices found", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text("Check that your TV and phone use the same Wi-Fi.", color = MutedText, fontSize = 12.sp)
+                    TextButton(onClick = {
+                        scanning = true
+                        scanError = false
+                    }) { Text("Scan again", color = Cyan) }
+                }
+            }
+            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(devices, key = { it.location }) { device ->
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(23.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(device.name, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOf(device.manufacturer, "DLNA / UPnP").filter { it.isNotBlank() }.joinToString(" · "), color = MutedText, fontSize = 11.sp)
+                            }
+                            Text("Found", color = MutedText, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+        Text("Device discovery is active. Playback handoff and remote commands are the next integration step; a device is never marked connected just because it was discovered.", color = MutedText, fontSize = 11.sp)
     }
 }
 
