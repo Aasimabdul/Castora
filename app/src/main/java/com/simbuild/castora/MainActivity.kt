@@ -603,7 +603,7 @@ private fun RemoteControlScreen(
                     TextButton(onClick = {
                         CastMediaSender.activateTrack(context, track.id, MediaTrack.TYPE_AUDIO)
                         showAudioPicker = false
-                    }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Audio track ${track.trackId}" }) }
+                    }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Audio track ${track.id}" }) }
                 } }
             },
             confirmButton = { TextButton(onClick = { showAudioPicker = false }) { Text("Close") } }
@@ -624,9 +624,9 @@ private fun RemoteControlScreen(
                         Text("The connected receiver has not reported selectable subtitle tracks.", color = MutedText)
                     } else subtitleTracks.forEach { track ->
                         TextButton(onClick = {
-                            CastMediaSender.activateTrack(context, track.trackId, MediaTrack.TYPE_TEXT)
+                            CastMediaSender.activateTrack(context, track.id, MediaTrack.TYPE_TEXT)
                             showSubtitlePicker = false
-                        }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Subtitle ${track.trackId}" }) }
+                        }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Subtitle ${track.id}" }) }
                     }
                 }
             },
