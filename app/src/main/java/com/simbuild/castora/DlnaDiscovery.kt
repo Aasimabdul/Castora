@@ -1,0 +1,130 @@
+package com.simbuild.castora
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+data class DlnaDevice(
+    val name: String,
+    val manufacturer: String,
+    val location: String,
+    val controlUrl: String,
+    val serviceType: String
+)
+
+/** SSDP discovery for actual UPnP MediaRenderer devices on the local network. */
+object DlnaDiscovery {
+    private const val SSDP_ADDRESS = "239.255.255.250"
+    private const val SSDP_PORT = 1900
+    private const val SEARCH_TARGET = "urn:schemas-upnp-org:device:MediaRenderer:1"
+
+    fun discover(context: Context, timeoutMs: Long = 3_500): List<DlnaDevice> {
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = wifi?.createMulticastLock("Castora-SSDP")?.apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+        val locations = linkedSetOf<String>()
+        try {
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 350
+                val request = (
+                    "M-SEARCH * HTTP/1.1\r\n" +
+                    "HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n" +
+                    "MAN: \"ssdp:discover\"\r\n" +
+                    "MX: 2\r\n" +
+                    "ST: $SEARCH_TARGET\r\n\r\n"
+                ).toByteArray(Charsets.US_ASCII)
+                socket.send(DatagramPacket(request, request.size, InetAddress.getByName(SSDP_ADDRESS), SSDP_PORT))
+                val buffer = ByteArray(8_192)
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        val packet = DatagramPacket(buffer, buffer.size)
+                        socket.receive(packet)
+                        val response = String(packet.data, 0, packet.length, Charsets.US_ASCII)
+                        response.lineSequence().firstOrNull { it.startsWith("LOCATION:", true) }
+                            ?.substringAfter(':')?.trim()?.takeIf { it.startsWith("http", true) }
+                            ?.let(locations::add)
+                    } catch (_: java.net.SocketTimeoutException) {
+                        // Continue until the discovery window closes.
+                    }
+                }
+            }
+            return locations.mapNotNull { location ->
+                runCatching { readDeviceDescription(location) }.getOrNull()
+            }.distinctBy { it.location }
+        } finally {
+            runCatching { lock?.release() }
+        }
+    }
+
+    private fun readDeviceDescription(location: String): DlnaDevice? {
+        val connection = (URL(location).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 1_500
+            readTimeout = 1_500
+            requestMethod = "GET"
+        }
+        try {
+            val xml = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val parser = XmlPullParserFactory.newInstance().newPullParser().apply {
+                setInput(xml.reader())
+            }
+            var inService = false
+            var name = ""
+            var manufacturer = ""
+            var serviceType = ""
+            var controlPath = ""
+            var tag = ""
+            var depth = 0
+            var serviceDepth = -1
+            while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+                when (parser.eventType) {
+                    XmlPullParser.START_TAG -> {
+                        depth++
+                        tag = parser.name.lowercase(Locale.ROOT)
+                        if (tag == "service") {
+                            inService = true
+                            serviceDepth = depth
+                        }
+                    }
+                    XmlPullParser.TEXT -> {
+                        val value = parser.text?.trim().orEmpty()
+                        if (value.isNotEmpty()) {
+                            when {
+                                tag == "friendlyname" && name.isBlank() -> name = value
+                                tag == "manufacturer" && manufacturer.isBlank() -> manufacturer = value
+                                inService && tag == "servicetype" && value.contains("AVTransport", true) -> serviceType = value
+                                inService && tag == "controlurl" && serviceType.isNotBlank() -> controlPath = value
+                            }
+                        }
+                    }
+                    XmlPullParser.END_TAG -> {
+                        if (parser.name.equals("service", true)) {
+                            inService = false
+                            serviceDepth = -1
+                        }
+                        depth--
+                    }
+                }
+                parser.next()
+            }
+            if (name.isBlank()) return null
+            val controlUrl = resolveUrl(location, controlPath)
+            return DlnaDevice(name, manufacturer, location, controlUrl, serviceType)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun resolveUrl(base: String, path: String): String = runCatching {
+        URL(URL(base), path).toString()
+    }.getOrDefault("")
+}
