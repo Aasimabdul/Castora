@@ -613,7 +613,7 @@ private fun RemoteControlScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp),
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -657,12 +657,27 @@ private fun RemoteControlScreen(
                 onClick = {
                     playing = true
                     if (castConnected) {
-                        CastMediaSender.resume(context)
+                        if (video != null) {
+                            val started = runCatching { CastMediaSender.play(context, video) }.getOrDefault(false)
+                            if (!started) notice = "Google Cast session is not ready. Reconnect and try again."
+                        } else CastMediaSender.resume(context)
                     } else if (device != null) {
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { DlnaController.resume(device) }
+                        val selectedVideo = video
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    if (selectedVideo != null) {
+                                        val streamUrl = LocalMediaHttpServer.urlFor(context, selectedVideo)
+                                        DlnaController.play(device, streamUrl, selectedVideo.name,
+                                            context.contentResolver.getType(selectedVideo.uri) ?: "video/mp4")
+                                    } else DlnaController.resume(device)
+                                }
+                                notice = if (selectedVideo != null) "Play command sent for ${selectedVideo.name}" else "Play command sent."
+                            } catch (error: Exception) {
+                                notice = "Playback failed: ${error.message ?: "receiver did not respond"}"
+                            }
                         }
-                    }
+                    } else notice = "Connect to a Google Cast or DLNA device first."
                 },
                 modifier = Modifier.weight(1f).height(54.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night),
@@ -675,13 +690,15 @@ private fun RemoteControlScreen(
             Button(
                 onClick = {
                     playing = false
-                    if (castConnected) {
-                        CastMediaSender.pause(context)
-                    } else if (device != null) {
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { DlnaController.pause(device) }
+                    if (castConnected) CastMediaSender.pause(context)
+                    else if (device != null) scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { DlnaController.pause(device) }
+                            notice = "Pause command sent."
+                        } catch (error: Exception) {
+                            notice = "Pause failed: ${error.message ?: "receiver did not respond"}"
                         }
-                    }
+                    } else notice = "Connect to a casting device first."
                 },
                 modifier = Modifier.weight(1f).height(54.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PanelAlt, contentColor = PrimaryText),
