@@ -52,11 +52,11 @@ object DlnaDiscovery {
                 // Send separate M-SEARCH requests; some receivers ignore ssdp:all.
                 SEARCH_TARGETS.forEach { target ->
                     val request = (
-                        "M-SEARCH * HTTP/1.1\\r\\n" +
-                        "HOST: $SSDP_ADDRESS:$SSDP_PORT\\r\\n" +
-                        "MAN: \\"ssdp:discover\\"\\r\\n" +
-                        "MX: 2\\r\\n" +
-                        "ST: $target\\r\\n\\r\\n"
+                        "M-SEARCH * HTTP/1.1\r\n" +
+                        "HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n" +
+                        "MAN: \"ssdp:discover\"\r\n" +
+                        "MX: 2\r\n" +
+                        "ST: $target\r\n\r\n"
                     ).toByteArray(Charsets.US_ASCII)
                     runCatching {
                         socket.send(DatagramPacket(request, request.size, address, SSDP_PORT))
