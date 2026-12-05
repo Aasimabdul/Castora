@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,6 +77,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
@@ -122,6 +124,7 @@ data class LocalVideo(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         val light = getSharedPreferences("castora", Context.MODE_PRIVATE).getBoolean("light_theme", false)
         applyPalette(light)
         window.statusBarColor = if (light) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8, 13, 24)
@@ -160,6 +163,14 @@ private fun CastoraApp() {
     var showRemote by remember { mutableStateOf(false) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showSettings || showRemote || showDevices) {
+        when {
+            showSettings -> showSettings = false
+            showRemote -> showRemote = false
+            showDevices -> showDevices = false
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
