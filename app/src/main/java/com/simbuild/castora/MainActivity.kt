@@ -49,6 +49,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -71,12 +72,14 @@ import androidx.core.content.ContextCompat
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.MediaTrack
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 private val Night = Color(0xFF080D18)
 private val Panel = Color(0xFF111A29)
@@ -117,11 +120,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CastoraApp() {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var hasPermission by remember { mutableStateOf(hasVideoPermission()) }
     var permissionAsked by remember { mutableStateOf(false) }
     var videos by remember { mutableStateOf<List<LocalVideo>>(emptyList()) }
     var selectedVideo by remember { mutableStateOf<LocalVideo?>(null) }
+    var currentVideo by remember { mutableStateOf<LocalVideo?>(null) }
+    var activeDlnaDevice by remember { mutableStateOf<DlnaDevice?>(null) }
     var showDevices by remember { mutableStateOf(false) }
+    var showRemote by remember { mutableStateOf(false) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
 
@@ -158,11 +165,25 @@ private fun CastoraApp() {
 
     Box(Modifier.fillMaxSize().background(Night)) {
         when {
+            showRemote -> RemoteControlScreen(
+                device = activeDlnaDevice,
+                video = currentVideo,
+                onBack = { showRemote = false },
+                onBrowseVideos = { showRemote = false }
+            )
             selectedVideo != null -> VideoPlayerScreen(
                 video = selectedVideo!!,
                 onBack = { selectedVideo = null }
             )
-            showDevices -> DevicePickerScreen(onBack = { showDevices = false })
+            showDevices -> DevicePickerScreen(
+                onBack = { showDevices = false },
+                onDlnaDeviceSelected = { device ->
+                    activeDlnaDevice = device
+                    currentVideo = null
+                    showDevices = false
+                    showRemote = true
+                }
+            )
             !hasPermission -> PermissionScreen(onGrant = { requestMediaPermission() })
             else -> LibraryScreen(
                 videos = videos,
@@ -171,7 +192,39 @@ private fun CastoraApp() {
                 onFolderClick = { folder ->
                     expandedFolder = if (expandedFolder == folder) null else folder
                 },
-                onVideoClick = { selectedVideo = it },
+                onVideoClick = { video ->
+                    currentVideo = video
+                    val dlnaTarget = activeDlnaDevice
+                    when {
+                        dlnaTarget != null -> scope.launch {
+                            try {
+                                val streamUrl = withContext(Dispatchers.IO) {
+                                    LocalMediaHttpServer.urlFor(context, video)
+                                }
+                                withContext(Dispatchers.IO) {
+                                    DlnaController.play(
+                                        dlnaTarget,
+                                        streamUrl,
+                                        video.name,
+                                        context.contentResolver.getType(video.uri) ?: "video/mp4"
+                                    )
+                                }
+                                showRemote = true
+                            } catch (_: Exception) {
+                                // If a renderer rejects the handoff, preserve the expected direct local playback path.
+                                selectedVideo = video
+                            }
+                        }
+                        CastMediaSender.isConnected(context) -> {
+                            if (runCatching { CastMediaSender.play(context, video) }.getOrDefault(false)) {
+                                showRemote = true
+                            } else {
+                                selectedVideo = video
+                            }
+                        }
+                        else -> selectedVideo = video
+                    }
+                },
                 onDeviceClick = { showDevices = true }
             )
         }
@@ -311,7 +364,7 @@ private fun PermissionScreen(onGrant: () -> Unit) {
 }
 
 @Composable
-private fun DevicePickerScreen(onBack: () -> Unit) {
+private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDevice) -> Unit) {
     val context = LocalContext.current
     var devices by remember { mutableStateOf<List<DlnaDevice>>(emptyList()) }
     var scanning by remember { mutableStateOf(true) }
@@ -406,13 +459,187 @@ private fun DevicePickerScreen(onBack: () -> Unit) {
                                 Text(device.name, color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(listOf(device.manufacturer, "DLNA / UPnP").filter { it.isNotBlank() }.joinToString(" · "), color = MutedText, fontSize = 11.sp)
                             }
-                            Text("Found", color = MutedText, fontSize = 11.sp)
+                            Text("Connect", color = Cyan, fontSize = 11.sp)
                         }
                     }
                 }
             }
         }
         Text("Device discovery is active. Playback handoff and remote commands are the next integration step; a device is never marked connected just because it was discovered.", color = MutedText, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun RemoteControlScreen(
+    device: DlnaDevice?,
+    video: LocalVideo?,
+    onBack: () -> Unit,
+    onBrowseVideos: () -> Unit
+) {
+    val context = LocalContext.current
+    val castConnected = CastMediaSender.isConnected(context)
+    val castName = CastMediaSender.connectedDeviceName(context)
+    var playing by remember { mutableStateOf(true) }
+    var volume by remember { mutableStateOf(0.65f) }
+    var tracks by remember { mutableStateOf<List<MediaTrack>>(emptyList()) }
+    var showAudioPicker by remember { mutableStateOf(false) }
+    var showSubtitlePicker by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(castConnected, video?.uri) {
+        tracks = CastMediaSender.tracks(context)
+    }
+
+    Column(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("‹", color = PrimaryText, fontSize = 28.sp, modifier = Modifier.clickable(onClick = onBack))
+            Column(Modifier.weight(1f)) {
+                Text("Remote", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text("Playback controls", color = MutedText, fontSize = 12.sp)
+            }
+            Text("⋮", color = MutedText, fontSize = 22.sp)
+        }
+
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("CONNECTED TO", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                Text(castName ?: device?.name ?: "No active device", color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (castConnected) "Google Cast" else if (device != null) "DLNA / UPnP" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
+            }
+        }
+
+        Surface(color = PanelAlt, shape = RoundedCornerShape(16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(68.dp).background(Color(0xFF0D1725), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Movie, null, tint = Cyan, modifier = Modifier.size(30.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(video?.name ?: "Nothing playing yet", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(if (video != null) "Local video" else "Choose a video from your library", color = MutedText, fontSize = 12.sp)
+                }
+                if (video == null) TextButton(onClick = onBrowseVideos) { Text("Browse", color = Cyan) }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(onClick = {
+                if (castConnected) {
+                    val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) - 10_000L }.getOrDefault(0L).coerceAtLeast(0L)
+                    CastMediaSender.seek(context, pos)
+                } else if (device != null) notice = "Relative seeking depends on the TV's DLNA implementation."
+            }) { Text("↶ 10s", color = PrimaryText) }
+            Button(
+                onClick = {
+                    playing = !playing
+                    if (castConnected) {
+                        if (playing) CastMediaSender.resume(context) else CastMediaSender.pause(context)
+                    } else if (device != null) {
+                        androidx.compose.runtime.LaunchedEffect(Unit) { }
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            runCatching { if (playing) DlnaController.resume(device) else DlnaController.pause(device) }
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)
+            ) { Text(if (playing) "Ⅱ  Pause" else "▶  Play", fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = {
+                if (castConnected) {
+                    val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) + 10_000L }.getOrDefault(10_000L)
+                    CastMediaSender.seek(context, pos)
+                } else if (device != null) notice = "Relative seeking depends on the TV's DLNA implementation."
+            }) { Text("10s ↷", color = PrimaryText) }
+        }
+
+        if (castConnected) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Volume", color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("${(volume * 100).toInt()}%", color = MutedText, fontSize = 12.sp)
+                }
+                Slider(value = volume, onValueChange = { volume = it; CastMediaSender.setVolume(context, it.toDouble()) })
+            }
+        } else {
+            Text("Volume control is receiver-dependent for DLNA TVs.", color = MutedText, fontSize = 11.sp)
+        }
+
+        Text("TRACKS", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Surface(modifier = Modifier.fillMaxWidth().clickable { showAudioPicker = true }, color = Panel, shape = RoundedCornerShape(14.dp)) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Audio track", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(tracks.firstOrNull { it.type == MediaTrack.TYPE_AUDIO }?.let { it.name ?: it.language ?: "Audio track available" } ?: if (castConnected) "No receiver-reported audio tracks" else "Not exposed by this DLNA renderer", color = MutedText, fontSize = 11.sp)
+                }
+                Text("›", color = Cyan, fontSize = 22.sp)
+            }
+        }
+        Surface(modifier = Modifier.fillMaxWidth().clickable { showSubtitlePicker = true }, color = Panel, shape = RoundedCornerShape(14.dp)) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Subtitles", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(tracks.firstOrNull { it.type == MediaTrack.TYPE_TEXT }?.let { it.name ?: it.language ?: "Subtitles available" } ?: if (castConnected) "No receiver-reported subtitle tracks" else "Not exposed by this DLNA renderer", color = MutedText, fontSize = 11.sp)
+                }
+                Text("›", color = Cyan, fontSize = 22.sp)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = {
+            if (castConnected) CastMediaSender.stop(context)
+            if (device != null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { DlnaController.stop(device) } }
+            notice = "Stop command sent."
+        }) { Text("Stop playback", color = MutedText) }
+    }
+
+    if (showAudioPicker) {
+        val audioTracks = tracks.filter { it.type == MediaTrack.TYPE_AUDIO }
+        AlertDialog(
+            onDismissRequest = { showAudioPicker = false },
+            title = { Text("Audio track") },
+            text = {
+                if (!castConnected || audioTracks.isEmpty()) Text("The connected receiver has not reported selectable audio tracks.", color = MutedText)
+                else Column { audioTracks.forEach { track ->
+                    TextButton(onClick = {
+                        CastMediaSender.activateTrack(context, track.trackId, MediaTrack.TYPE_AUDIO)
+                        showAudioPicker = false
+                    }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Audio track ${track.trackId}" }) }
+                } }
+            },
+            confirmButton = { TextButton(onClick = { showAudioPicker = false }) { Text("Close") } }
+        )
+    }
+    if (showSubtitlePicker) {
+        val subtitleTracks = tracks.filter { it.type == MediaTrack.TYPE_TEXT }
+        AlertDialog(
+            onDismissRequest = { showSubtitlePicker = false },
+            title = { Text("Subtitles") },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        CastMediaSender.activateTrack(context, null, MediaTrack.TYPE_TEXT)
+                        showSubtitlePicker = false
+                    }) { Text("Off") }
+                    if (!castConnected || subtitleTracks.isEmpty()) {
+                        Text("The connected receiver has not reported selectable subtitle tracks.", color = MutedText)
+                    } else subtitleTracks.forEach { track ->
+                        TextButton(onClick = {
+                            CastMediaSender.activateTrack(context, track.trackId, MediaTrack.TYPE_TEXT)
+                            showSubtitlePicker = false
+                        }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Subtitle ${track.trackId}" }) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSubtitlePicker = false }) { Text("Close") } }
+        )
+    }
+    notice?.let { message ->
+        AlertDialog(
+            onDismissRequest = { notice = null },
+            title = { Text("Playback") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
+        )
     }
 }
 
