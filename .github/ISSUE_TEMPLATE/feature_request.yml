@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a practical improvement
+ title: "feature: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested behavior
+    validations:
+      required: true
+  - type: textarea
+    id: receiver
+    attributes:
+      label: Receiver model / protocol if relevant
+    validations:
+      required: false
