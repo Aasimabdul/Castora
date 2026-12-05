@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -255,8 +256,13 @@ private fun CastoraApp() {
                                 }
                                 dlnaConnected = true
                                 showRemote = true
-                            } catch (_: Exception) {
-                                // If a renderer rejects the handoff, preserve the expected direct local playback path.
+                            } catch (error: Exception) {
+                                dlnaConnected = false
+                                Toast.makeText(
+                                    context,
+                                    "Castora couldn't start playback: ${error.message ?: "receiver rejected the video"}",
+                                    Toast.LENGTH_LONG
+                                ).show()
                                 showRemote = true
                             }
                         }
