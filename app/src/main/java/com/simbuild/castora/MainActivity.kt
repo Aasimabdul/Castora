@@ -87,12 +87,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
-private val Night = Color(0xFF080D18)
-private val Panel = Color(0xFF111A29)
-private val PanelAlt = Color(0xFF182538)
-private val Cyan = Color(0xFF55E6E0)
-private val PrimaryText = Color(0xFFF3F7FC)
-private val MutedText = Color(0xFF9BAABD)
+private var Night = Color(0xFF080D18)
+private var Panel = Color(0xFF111A29)
+private var PanelAlt = Color(0xFF182538)
+private var Cyan = Color(0xFF55E6E0)
+private var PrimaryText = Color(0xFFF3F7FC)
+private var MutedText = Color(0xFF9BAABD)
 
 data class LocalVideo(
     val id: Long,
@@ -106,8 +106,11 @@ data class LocalVideo(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = android.graphics.Color.rgb(8, 13, 24)
-        window.navigationBarColor = android.graphics.Color.rgb(8, 13, 24)
+        val light = getSharedPreferences("castora", Context.MODE_PRIVATE).getBoolean("light_theme", false)
+        applyPalette(light)
+        window.statusBarColor = if (light) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8, 13, 24)
+        window.navigationBarColor = if (light) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8, 13, 24)
+        window.decorView.systemUiVisibility = if (light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Cyan,
@@ -187,7 +190,7 @@ private fun CastoraApp() {
             showSettings -> SettingsScreen(
                 lightTheme = lightTheme,
                 folderTree = folderTree,
-                onThemeChange = { enabled -> lightTheme = enabled; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().putBoolean("light_theme", enabled).apply() },
+                onThemeChange = { enabled -> lightTheme = enabled; applyPalette(enabled); (context as? ComponentActivity)?.window?.let { window -> window.statusBarColor = if (enabled) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8,13,24); window.navigationBarColor = window.statusBarColor; window.decorView.systemUiVisibility = if (enabled) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0 }; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().putBoolean("light_theme", enabled).apply() },
                 onChooseFolder = { folderPicker.launch(null) },
                 onClearFolder = { folderTree = null; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().remove("folder_tree").apply(); scope.launch { loading = true; videos = withContext(Dispatchers.IO) { queryVideos(context, null) }; loading = false } },
                 onBack = { showSettings = false }
@@ -255,6 +258,74 @@ private fun CastoraApp() {
                 onDeviceClick = { showDevices = true }
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    lightTheme: Boolean,
+    folderTree: String?,
+    onThemeChange: (Boolean) -> Unit,
+    onChooseFolder: () -> Unit,
+    onClearFolder: () -> Unit,
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("‹", color = PrimaryText, fontSize = 30.sp, modifier = Modifier.clickable(onClick = onBack))
+            Spacer(Modifier.size(14.dp))
+            Column {
+                Text("Settings", color = PrimaryText, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Text("Make Castora feel right for you", color = MutedText, fontSize = 12.sp)
+            }
+        }
+        Text("APPEARANCE", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("App theme", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Choose a comfortable look", color = MutedText, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(false to "Dark", true to "Light").forEach { (light, label) ->
+                        Surface(
+                            modifier = Modifier.weight(1f).clickable { onThemeChange(light) },
+                            color = if (lightTheme == light) Cyan.copy(alpha = 0.18f) else PanelAlt,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Row(Modifier.padding(13.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (light) Icons.Default.LightMode else Icons.Default.DarkMode, null, tint = Cyan, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(7.dp))
+                                Text(label, color = PrimaryText, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text("VIDEO LIBRARY", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Library location", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text(folderTree?.let { runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(it)).substringAfter(":", "Selected folder") }.getOrDefault("Custom folder selected") } ?: "All video folders on this device", color = MutedText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Button(onClick = onChooseFolder, colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night), modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Folder, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text("Choose folder")
+                }
+                if (folderTree != null) TextButton(onClick = onClearFolder) { Text("Show all folders", color = Cyan) }
+            }
+        }
+        Text("CASTING", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Receiver compatibility", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text("Google Cast and DLNA are separate. The receiver controls which audio, subtitle, aspect-ratio and volume options are supported.", color = MutedText, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Text("Castora · Simple video casting", color = MutedText, fontSize = 11.sp, modifier = Modifier.padding(bottom = 12.dp))
     }
 }
 
