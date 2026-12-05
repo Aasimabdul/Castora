@@ -48,11 +48,20 @@ object LocalMediaHttpServer {
             val source = sources[token]
                 ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Media URL expired")
             val total = source.length
-            val range = session.headers["range"]
-            val start = range?.let { Regex("bytes=(\\d+)-").find(it)?.groupValues?.getOrNull(1)?.toLongOrNull() } ?: 0L
-            if (start < 0 || (total > 0 && start >= total)) {
-                return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Invalid byte range")
+            val rangeHeader = session.headers["range"]
+            val rangeMatch = rangeHeader?.let { Regex("^bytes=(\\d*)-(\\d*)$").matchEntire(it.trim()) }
+            if (rangeHeader != null && rangeMatch == null) {
+                return newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE, MIME_PLAINTEXT, "Invalid byte range")
             }
+            val start = rangeMatch?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }?.toLongOrNull() ?: 0L
+            val requestedEnd = rangeMatch?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }?.toLongOrNull()
+            if (total > 0 && (start >= total || (requestedEnd != null && requestedEnd < start))) {
+                val response = newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE, MIME_PLAINTEXT, "Invalid byte range")
+                response.addHeader("Content-Range", "bytes */$total")
+                return response
+            }
+            val end = if (total > 0) (requestedEnd ?: (total - 1)).coerceAtMost(total - 1) else Long.MAX_VALUE
+            val length = if (total > 0) end - start + 1 else -1L
             val input = try {
                 context.contentResolver.openInputStream(source.uri)
             } catch (_: Exception) {
@@ -64,24 +73,39 @@ object LocalMediaHttpServer {
                 val amount = input.skip(start - skipped)
                 if (amount <= 0) {
                     input.close()
-                    return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Could not seek media")
+                    return newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE, MIME_PLAINTEXT, "Could not seek media")
                 }
                 skipped += amount
             }
+            val boundedInput = if (total > 0) object : java.io.FilterInputStream(input) {
+                private var remaining = length
+                override fun read(): Int {
+                    if (remaining <= 0) return -1
+                    val value = super.read()
+                    if (value >= 0) remaining--
+                    return value
+                }
+                override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+                    if (remaining <= 0) return -1
+                    val amount = super.read(buffer, offset, minOf(count.toLong(), remaining).toInt())
+                    if (amount > 0) remaining -= amount
+                    return amount
+                }
+            } else input
+            val partial = rangeMatch != null
             val response = if (total > 0) {
-                val remaining = total - start
                 newFixedLengthResponse(
-                    if (start > 0) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
+                    if (partial) Response.Status.PARTIAL_CONTENT else Response.Status.OK,
                     source.mimeType,
-                    input,
-                    remaining
+                    boundedInput,
+                    length
                 )
             } else {
-                newChunkedResponse(Response.Status.OK, source.mimeType, input)
+                newChunkedResponse(Response.Status.OK, source.mimeType, boundedInput)
             }
             response.addHeader("Accept-Ranges", "bytes")
             response.addHeader("Access-Control-Allow-Origin", "*")
-            if (total > 0 && start > 0) response.addHeader("Content-Range", "bytes $start-${total - 1}/$total")
+            if (partial && total > 0) response.addHeader("Content-Range", "bytes $start-$end/$total")
             return response
         }
     }
