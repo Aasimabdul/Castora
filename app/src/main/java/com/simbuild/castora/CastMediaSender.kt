@@ -3,6 +3,7 @@ package com.simbuild.castora
 import android.content.Context
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaMetadata
+import com.google.android.gms.cast.MediaTrack
 import com.google.android.gms.cast.framework.CastContext
 
 object CastMediaSender {
@@ -48,5 +49,29 @@ object CastMediaSender {
 
     fun seek(context: Context, positionMs: Long) {
         runCatching { CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.seek(positionMs) }
+    }
+
+    fun tracks(context: Context): List<MediaTrack> = runCatching {
+        CastContext.getSharedInstance(context).sessionManager.currentCastSession
+            ?.remoteMediaClient?.mediaStatus?.mediaInfo?.mediaTracks.orEmpty()
+    }.getOrDefault(emptyList())
+
+    fun activateTrack(context: Context, trackId: Long?, trackType: Int) {
+        runCatching {
+            val client = CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient ?: return
+            val tracks = client.mediaStatus?.mediaInfo?.mediaTracks.orEmpty()
+            val active = client.mediaStatus?.activeTrackIds?.toSet().orEmpty()
+            val retained = tracks.filter { track ->
+                track.type != trackType && track.trackId in active
+            }.map { it.trackId }.toMutableSet()
+            if (trackId != null) retained.add(trackId)
+            client.setActiveMediaTracks(retained.toLongArray())
+        }
+    }
+
+    fun setVolume(context: Context, volume: Double) {
+        runCatching {
+            CastContext.getSharedInstance(context).sessionManager.currentCastSession?.setVolume(volume.coerceIn(0.0, 1.0))
+        }
     }
 }
