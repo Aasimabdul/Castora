@@ -7,6 +7,8 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.MulticastSocket
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -44,22 +46,36 @@ object DlnaDiscovery {
         }
         val locations = linkedSetOf<String>()
         try {
-            DatagramSocket().use { socket ->
+            MulticastSocket(null).use { socket ->
+                socket.reuseAddress = true
+                socket.bind(java.net.InetSocketAddress(SSDP_PORT))
                 socket.soTimeout = 250
                 val buffer = ByteArray(8_192)
                 val address = InetAddress.getByName(SSDP_ADDRESS)
 
-                // Send separate M-SEARCH requests; some receivers ignore ssdp:all.
-                SEARCH_TARGETS.forEach { target ->
-                    val request = (
-                        "M-SEARCH * HTTP/1.1\r\n" +
-                        "HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n" +
-                        "MAN: \"ssdp:discover\"\r\n" +
-                        "MX: 2\r\n" +
-                        "ST: $target\r\n\r\n"
-                    ).toByteArray(Charsets.US_ASCII)
-                    runCatching {
-                        socket.send(DatagramPacket(request, request.size, address, SSDP_PORT))
+                // Android hotspot and Wi-Fi may expose different interfaces. Send SSDP
+                // searches on every usable interface instead of relying on the default route.
+                val interfaces = runCatching {
+                    NetworkInterface.getNetworkInterfaces().toList().filter { networkInterface ->
+                        runCatching { networkInterface.isUp && !networkInterface.isLoopback && networkInterface.supportsMulticast() }
+                            .getOrDefault(false)
+                    }
+                }.getOrDefault(emptyList())
+                val targets = interfaces.ifEmpty { listOfNotNull(runCatching { NetworkInterface.getByInetAddress(InetAddress.getLocalHost()) }.getOrNull()) }
+
+                targets.forEach { networkInterface ->
+                    runCatching { socket.networkInterface = networkInterface }
+                    SEARCH_TARGETS.forEach { target ->
+                        val request = (
+                            "M-SEARCH * HTTP/1.1\r\n" +
+                            "HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n" +
+                            "MAN: \"ssdp:discover\"\r\n" +
+                            "MX: 2\r\n" +
+                            "ST: $target\r\n\r\n"
+                        ).toByteArray(Charsets.US_ASCII)
+                        runCatching {
+                            socket.send(DatagramPacket(request, request.size, address, SSDP_PORT))
+                        }
                     }
                 }
 
