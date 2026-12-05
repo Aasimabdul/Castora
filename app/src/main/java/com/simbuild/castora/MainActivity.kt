@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.DocumentsContract
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -41,6 +43,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -129,9 +135,21 @@ private fun CastoraApp() {
     var activeDlnaDevice by remember { mutableStateOf<DlnaDevice?>(null) }
     var dlnaConnected by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var lightTheme by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getBoolean("light_theme", false)) }
+    var folderTree by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("folder_tree", null)) }
     var showRemote by remember { mutableStateOf(false) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            folderTree = uri.toString()
+            context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().putString("folder_tree", folderTree).apply()
+            if (hasPermission) scope.launch { loading = true; videos = withContext(Dispatchers.IO) { queryVideos(context, folderTree) }; loading = false }
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -159,23 +177,27 @@ private fun CastoraApp() {
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
             loading = true
-            videos = withContext(Dispatchers.IO) { queryVideos(context) }
+            videos = withContext(Dispatchers.IO) { queryVideos(context, folderTree) }
             loading = false
         }
     }
 
     Box(Modifier.fillMaxSize().background(Night)) {
         when {
+            showSettings -> SettingsScreen(
+                lightTheme = lightTheme,
+                folderTree = folderTree,
+                onThemeChange = { enabled -> lightTheme = enabled; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().putBoolean("light_theme", enabled).apply() },
+                onChooseFolder = { folderPicker.launch(null) },
+                onClearFolder = { folderTree = null; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().remove("folder_tree").apply(); scope.launch { loading = true; videos = withContext(Dispatchers.IO) { queryVideos(context, null) }; loading = false } },
+                onBack = { showSettings = false }
+            )
             showRemote -> RemoteControlScreen(
                 device = activeDlnaDevice,
                 connected = dlnaConnected,
                 video = currentVideo,
                 onBack = { showRemote = false },
                 onBrowseVideos = { showRemote = false }
-            )
-            selectedVideo != null -> VideoPlayerScreen(
-                video = selectedVideo!!,
-                onBack = { selectedVideo = null }
             )
             showDevices -> DevicePickerScreen(
                 onBack = { showDevices = false },
@@ -195,6 +217,7 @@ private fun CastoraApp() {
                 onFolderClick = { folder ->
                     expandedFolder = if (expandedFolder == folder) null else folder
                 },
+                onSettingsClick = { showSettings = true },
                 onVideoClick = { video ->
                     currentVideo = video
                     val dlnaTarget = activeDlnaDevice
@@ -216,17 +239,17 @@ private fun CastoraApp() {
                                 showRemote = true
                             } catch (_: Exception) {
                                 // If a renderer rejects the handoff, preserve the expected direct local playback path.
-                                selectedVideo = video
+                                showRemote = true
                             }
                         }
                         CastMediaSender.isConnected(context) -> {
                             if (runCatching { CastMediaSender.play(context, video) }.getOrDefault(false)) {
                                 showRemote = true
                             } else {
-                                selectedVideo = video
+                                showRemote = true
                             }
                         }
-                        else -> selectedVideo = video
+                        else -> showRemote = true
                     }
                 },
                 onDeviceClick = { showDevices = true }
@@ -242,7 +265,8 @@ private fun LibraryScreen(
     expandedFolder: String?,
     onFolderClick: (String) -> Unit,
     onVideoClick: (LocalVideo) -> Unit,
-    onDeviceClick: () -> Unit
+    onDeviceClick: () -> Unit,
+    onSettingsClick: () -> Unit
 ) {
     val folders = remember(videos) { videos.groupBy { it.folder }.toSortedMap(String.CASE_INSENSITIVE_ORDER) }
     Column(
@@ -255,7 +279,7 @@ private fun LibraryScreen(
                 Text("Good evening", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = PrimaryText)
                 Text("Your videos, all in one place", fontSize = 13.sp, color = MutedText)
             }
-            Icon(Icons.Default.Search, contentDescription = "Search", tint = Cyan, modifier = Modifier.size(26.dp))
+            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Cyan, modifier = Modifier.size(26.dp).clickable(onClick = onSettingsClick))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterPill("All videos", true)
@@ -695,7 +719,7 @@ private fun hasVideoPermission(context: android.content.Context): Boolean {
         (Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED)
 }
 
-private fun queryVideos(context: Context): List<LocalVideo> {
+private fun queryVideos(context: Context, folderTree: String? = null): List<LocalVideo> {
     val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
     } else {
