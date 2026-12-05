@@ -82,6 +82,7 @@ object DlnaDiscovery {
             var manufacturer = ""
             var serviceType = ""
             var controlPath = ""
+            var currentServiceType = ""
             var tag = ""
             var depth = 0
             var serviceDepth = -1
@@ -93,6 +94,7 @@ object DlnaDiscovery {
                         if (tag == "service") {
                             inService = true
                             serviceDepth = depth
+                            currentServiceType = ""
                         }
                     }
                     XmlPullParser.TEXT -> {
@@ -101,8 +103,11 @@ object DlnaDiscovery {
                             when {
                                 tag == "friendlyname" && name.isBlank() -> name = value
                                 tag == "manufacturer" && manufacturer.isBlank() -> manufacturer = value
-                                inService && tag == "servicetype" && value.contains("AVTransport", true) -> serviceType = value
-                                inService && tag == "controlurl" && serviceType.isNotBlank() -> controlPath = value
+                                inService && tag == "servicetype" -> {
+                                    currentServiceType = value
+                                    if (value.contains("AVTransport", true)) serviceType = value
+                                }
+                                inService && tag == "controlurl" && currentServiceType.contains("AVTransport", true) -> controlPath = value
                             }
                         }
                     }
