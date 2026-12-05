@@ -19,6 +19,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -157,6 +159,7 @@ private fun CastoraApp() {
     var activeDlnaDevice by remember { mutableStateOf<DlnaDevice?>(null) }
     var dlnaConnected by remember { mutableStateOf(false) }
     var showDevices by remember { mutableStateOf(false) }
+    var returnToRemoteAfterDeviceSelection by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var lightTheme by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getBoolean("light_theme", false)) }
     var folderTree by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("folder_tree", null)) }
@@ -167,8 +170,12 @@ private fun CastoraApp() {
     BackHandler(enabled = showSettings || showRemote || showDevices) {
         when {
             showSettings -> showSettings = false
+            showDevices -> {
+                showDevices = false
+                if (!returnToRemoteAfterDeviceSelection) showRemote = false
+                returnToRemoteAfterDeviceSelection = false
+            }
             showRemote -> showRemote = false
-            showDevices -> showDevices = false
         }
     }
 
@@ -222,21 +229,57 @@ private fun CastoraApp() {
                 onClearFolder = { folderTree = null; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().remove("folder_tree").apply(); scope.launch { loading = true; videos = withContext(Dispatchers.IO) { queryVideos(context, null) }; loading = false } },
                 onBack = { showSettings = false }
             )
+            showDevices -> DevicePickerScreen(
+                onBack = {
+                    showDevices = false
+                    if (!returnToRemoteAfterDeviceSelection) showRemote = false
+                    returnToRemoteAfterDeviceSelection = false
+                },
+                onDlnaDeviceSelected = { device ->
+                    val switchingFromRemote = returnToRemoteAfterDeviceSelection
+                    // Switching to DLNA should not leave an old Google Cast session taking priority.
+                    runCatching { CastContext.getSharedInstance(context).sessionManager.endCurrentSession(true) }
+                    activeDlnaDevice = device
+                    dlnaConnected = false
+                    showDevices = false
+                    returnToRemoteAfterDeviceSelection = false
+                    if (!switchingFromRemote) currentVideo = null
+                    showRemote = true
+
+                    val videoToResume = if (switchingFromRemote) currentVideo else null
+                    if (videoToResume != null) scope.launch {
+                        try {
+                            val streamUrl = withContext(Dispatchers.IO) {
+                                LocalMediaHttpServer.urlFor(context, videoToResume)
+                            }
+                            withContext(Dispatchers.IO) {
+                                DlnaController.play(
+                                    device,
+                                    streamUrl,
+                                    videoToResume.name,
+                                    context.contentResolver.getType(videoToResume.uri) ?: "video/mp4"
+                                )
+                            }
+                            dlnaConnected = true
+                        } catch (error: Exception) {
+                            dlnaConnected = false
+                            Toast.makeText(
+                                context,
+                                "Couldn't switch receiver: ${error.message ?: "playback was rejected"}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            )
             showRemote -> RemoteControlScreen(
                 device = activeDlnaDevice,
                 connected = dlnaConnected,
                 video = currentVideo,
                 onBack = { showRemote = false },
-                onBrowseVideos = { showRemote = false }
-            )
-            showDevices -> DevicePickerScreen(
-                onBack = { showDevices = false },
-                onDlnaDeviceSelected = { device ->
-                    activeDlnaDevice = device
-                    dlnaConnected = false
-                    currentVideo = null
-                    showDevices = false
-                    showRemote = true
+                onChangeDevice = {
+                    returnToRemoteAfterDeviceSelection = true
+                    showDevices = true
                 }
             )
             !hasPermission -> PermissionScreen(onGrant = { requestMediaPermission() })
@@ -606,7 +649,7 @@ private fun RemoteControlScreen(
     connected: Boolean,
     video: LocalVideo?,
     onBack: () -> Unit,
-    onBrowseVideos: () -> Unit
+    onChangeDevice: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -624,8 +667,12 @@ private fun RemoteControlScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("‹", color = PrimaryText, fontSize = 28.sp, modifier = Modifier.clickable(onClick = onBack))
@@ -633,14 +680,16 @@ private fun RemoteControlScreen(
                 Text("Remote", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                 Text("Playback controls", color = MutedText, fontSize = 12.sp)
             }
-            Text("⋮", color = MutedText, fontSize = 22.sp)
         }
 
         Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(if (castConnected || connected) "CONNECTED TO" else "SELECTED DEVICE", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                Text(castName ?: device?.name ?: "No active device", color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (castConnected) "Google Cast" else if (connected) "DLNA · connected" else if (device != null) "DLNA · select a video to connect" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
+                Text(castName ?: device?.name ?: "No active device", color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (castConnected) "Google Cast" else if (connected) "DLNA · connected" else if (device != null) "DLNA · ready to cast" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
+                TextButton(onClick = onChangeDevice, modifier = Modifier.align(Alignment.Start)) {
+                    Text("Change device", color = Cyan)
+                }
             }
         }
 
@@ -651,9 +700,8 @@ private fun RemoteControlScreen(
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(video?.name ?: "Nothing playing yet", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (video != null) "Local video" else "Choose a video from your library", color = MutedText, fontSize = 12.sp)
+                    Text(if (video != null) "Selected from Home" else "Select a video from Home", color = MutedText, fontSize = 12.sp)
                 }
-                if (video == null) TextButton(onClick = onBrowseVideos) { Text("Browse", color = Cyan) }
             }
         }
 
@@ -767,12 +815,12 @@ private fun RemoteControlScreen(
                 Text("›", color = Cyan, fontSize = 22.sp)
             }
         }
-        Spacer(Modifier.weight(1f))
         TextButton(onClick = {
             if (castConnected) CastMediaSender.stop(context)
             if (device != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { DlnaController.stop(device) } }
             notice = "Stop command sent."
         }) { Text("Stop playback", color = MutedText) }
+        Spacer(Modifier.height(12.dp))
     }
 
     if (showAudioPicker) {
