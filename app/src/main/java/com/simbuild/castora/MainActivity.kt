@@ -361,7 +361,7 @@ private fun LibraryScreen(
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Column {
-                Text("Good evening", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = PrimaryText)
+                Text("Castora", fontSize = 23.sp, fontWeight = FontWeight.SemiBold, color = PrimaryText)
                 Text("Your videos, all in one place", fontSize = 13.sp, color = MutedText)
             }
             Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Cyan, modifier = Modifier.size(26.dp).clickable(onClick = onSettingsClick))
