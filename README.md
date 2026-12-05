@@ -1,37 +1,50 @@
 # Castora
 
-**A minimal Android video player and sender-only TV caster.**
+**A lightweight, sender-only video caster for Android.** Browse local videos, choose a receiver, and control playback from one compact remote screen.
 
-Castora is designed around a local video library, a distraction-free full-screen player, and a compact device remote.
+> Status: active development. CI builds are automated; real-device validation is still needed across TV brands and Chromecast receiver types. Do not treat every receiver feature as universally supported.
 
-## Planned experience
+## What works in the current Android build
 
-- Request video access on first launch and list permitted local videos by folder.
-- Open a selected video directly in a full-screen player with auto-hiding playback controls.
-- Keep device selection in one bottom action.
-- Separate **DLNA / UPnP** discovery from **Google Cast** discovery and show only real connection state.
-- Provide a remote screen with playback, seek, volume, audio-track and subtitle controls when the selected receiver supports those operations.
-- Keep the UI minimal and avoid adding unrelated features.
+- MediaStore video library grouped by folder, with optional folder filtering from Settings.
+- First-launch media permission request and a persistent folder picker.
+- Dark and light appearance options.
+- DLNA / UPnP MediaRenderer discovery over the local network.
+- Google Cast device picker through the official Cast SDK.
+- Initial media handoff and playback controls for supported receivers.
+- Cast volume control and audio/text-track selection when the receiver exposes those tracks.
+- A remote-first flow: selecting a video opens the remote screen; there is no separate local playback screen.
 
-## Android project
+## Receiver compatibility matters
 
-- Application ID: `com.simbuild.castora`
-- Kotlin + Jetpack Compose
-- Media3 ExoPlayer for local playback
-- Minimum Android version: Android 6.0 (API 23)
+Google Cast and DLNA / UPnP are separate protocols. A DLNA-only TV will not appear in the Google Cast picker, and a Cast-only receiver may not appear in DLNA discovery. Audio track selection, subtitles, seeking, volume, and picture/aspect-ratio controls depend on the receiver and media format. The default Google Cast receiver does not provide every advanced audio-track capability. The app must not claim a device is connected merely because it was discovered.
 
-## Current implementation status
+## Install / build
 
-The initial Android project includes the first-launch video permission flow, folder-grouped MediaStore listing, full-screen local playback, SSDP discovery for DLNA / UPnP MediaRenderers, a Google Cast SDK device picker, LAN streaming for local media, and initial DLNA AVTransport / Cast playback commands. The remote screen UI includes playback, volume, audio-track and subtitle controls, but track metadata/sidecar subtitle loading and device-specific validation are still incomplete. Google Cast Default Media Receiver supports text tracks but not selectable audio tracks; audio-track switching requires a compatible custom receiver. DLNA volume, seek, audio and subtitle capabilities vary by TV. No fake devices are shown as connected. A TV that only supports DLNA will not appear as a Google Cast receiver.
+- Open the repository in Android Studio and build the app module.
+- GitHub Actions builds debug and optimized release APKs on pushes and pull requests.
+- Download the latest successful run's **Artifacts** from [GitHub Actions](https://github.com/Aasimabdul/Castora/actions).
+- Release APKs are R8/resource-shrunk and split by ABI, plus a universal APK. Actual APK size is reported by the build artifact; the 10 MB goal is not guaranteed until measured on a signed release build.
 
-The [Figma UI concept](https://www.figma.com/design/qs2GoJBcW7ZGxXloQsoYrw) contains editable layouts for the library, player, device picker, and remote-control screens.
+## Test and report bugs
 
-## Build
+Please include:
+1. Phone model and Android version.
+2. TV / receiver brand and model.
+3. Protocol used: Google Cast or DLNA / UPnP.
+4. Exact steps, expected result, actual result.
+5. Whether the problem happens every time; attach a screenshot or logcat excerpt if possible.
 
-Open the project in Android Studio and run the `app` configuration, or use:
+Use [Bug report](https://github.com/Aasimabdul/Castora/issues/new?template=bug_report.yml) for reproducible issues, and [Feature request](https://github.com/Aasimabdul/Castora/issues/new?template=feature_request.yml) for suggestions. Please do not post private network details, passwords, or personal media.
 
-```bash
-gradle assembleDebug
-```
+## Roadmap
 
-A successful build has not yet been verified in this environment.
+- Broader TV / Chromecast hardware testing and connection recovery.
+- DLNA RenderingControl support for compatible volume controls.
+- Reliable sidecar subtitle discovery and per-receiver track validation.
+- Receiver-aware aspect-ratio / display-mode controls where supported.
+- Windows / Linux integration with the separate Beam receiver/remote workflow.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
