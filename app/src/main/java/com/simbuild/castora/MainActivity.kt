@@ -639,6 +639,53 @@ private fun RemoteControlScreen(
             }
         }
 
+        Text("REMOTE CONTROL", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(
+                onClick = {
+                    playing = true
+                    if (castConnected) {
+                        CastMediaSender.resume(context)
+                    } else if (device != null) {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { DlnaController.resume(device) }
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).height(54.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = "Play", modifier = Modifier.size(23.dp))
+                Spacer(Modifier.size(7.dp))
+                Text("Play", fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                onClick = {
+                    playing = false
+                    if (castConnected) {
+                        CastMediaSender.pause(context)
+                    } else if (device != null) {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { DlnaController.pause(device) }
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).height(54.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PanelAlt, contentColor = PrimaryText),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Default.Pause, contentDescription = "Pause", modifier = Modifier.size(23.dp))
+                Spacer(Modifier.size(7.dp))
+                Text("Pause", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             TextButton(onClick = {
                 if (castConnected) {
@@ -646,19 +693,6 @@ private fun RemoteControlScreen(
                     CastMediaSender.seek(context, pos)
                 } else if (device != null) notice = "Relative seeking depends on the TV's DLNA implementation."
             }) { Text("↶ 10s", color = PrimaryText) }
-            Button(
-                onClick = {
-                    playing = !playing
-                    if (castConnected) {
-                        if (playing) CastMediaSender.resume(context) else CastMediaSender.pause(context)
-                    } else if (device != null) {
-                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                            runCatching { if (playing) DlnaController.resume(device) else DlnaController.pause(device) }
-                        }
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)
-            ) { Text(if (playing) "Ⅱ  Pause" else "▶  Play", fontWeight = FontWeight.SemiBold) }
             TextButton(onClick = {
                 if (castConnected) {
                     val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) + 10_000L }.getOrDefault(10_000L)
