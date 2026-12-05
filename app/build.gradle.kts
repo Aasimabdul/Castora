@@ -12,8 +12,8 @@ android {
         applicationId = "com.simbuild.castora"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -21,6 +21,9 @@ android {
 
     buildTypes {
         release {
+            // Debug signing keeps CI-built APKs installable for direct sideload testing.
+            // Use a private production signing key before any Play Store distribution.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
