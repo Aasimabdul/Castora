@@ -452,7 +452,7 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
             }
             else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(devices, key = { it.location }) { device ->
-                    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                    Surface(modifier = Modifier.fillMaxWidth().clickable { onDlnaDeviceSelected(device) }, color = Panel, shape = RoundedCornerShape(14.dp)) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(23.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
