@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.view.View
-import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,15 +72,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.MediaTrack
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -740,47 +735,6 @@ private fun RemoteControlScreen(
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
         )
-    }
-}
-
-@Composable
-private fun VideoPlayerScreen(video: LocalVideo, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val player = remember(video.uri) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(video.uri))
-            prepare()
-            playWhenReady = true
-        }
-    }
-    LaunchedEffect(Unit) {
-        (context as? ComponentActivity)?.window?.decorView?.systemUiVisibility =
-            (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
-        (context as? ComponentActivity)?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-    androidx.compose.runtime.DisposableEffect(player) {
-        onDispose {
-            player.release()
-            (context as? ComponentActivity)?.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-            (context as? ComponentActivity)?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    this.player = player
-                    useController = true
-                    controllerShowTimeoutMs = 2500
-                    controllerAutoShow = true
-                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    setKeepContentOnPlayerReset(true)
-                }
-            },
-            update = { it.player = player }
-        )
-        Text("‹", modifier = Modifier.align(Alignment.TopStart).padding(16.dp).clickable(onClick = onBack), color = PrimaryText, fontSize = 28.sp)
     }
 }
 
