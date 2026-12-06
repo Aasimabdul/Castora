@@ -26,6 +26,54 @@ object DlnaController {
         action(device, "Seek", "<Unit>REL_TIME</Unit><Target>$time</Target>")
     }
 
+
+    data class PlaybackStatus(val positionMs: Long, val durationMs: Long, val state: String)
+
+    /** Read the receiver's current timeline/state; unsupported renderers return null. */
+    fun queryPlaybackStatus(device: DlnaDevice): PlaybackStatus? = runCatching {
+        val positionXml = query(device, "GetPositionInfo")
+        val transportXml = query(device, "GetTransportInfo")
+        fun value(xml: String, tag: String): String? =
+            Regex("<(?:[\\w.-]+:)?$tag(?:\\s[^>]*)?>(.*?)</(?:[\\w.-]+:)?$tag>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(xml)?.groupValues?.get(1)?.replace("&amp;", "&")?.trim()
+
+        fun parseTime(value: String?): Long {
+            if (value.isNullOrBlank() || value == "NOT_IMPLEMENTED") return 0L
+            val parts = value.split(":")
+            if (parts.size != 3) return 0L
+            return ((parts[0].toLongOrNull() ?: 0L) * 3600L +
+                (parts[1].toLongOrNull() ?: 0L) * 60L +
+                (parts[2].toLongOrNull() ?: 0L)) * 1000L
+        }
+
+        PlaybackStatus(
+            positionMs = parseTime(value(positionXml, "RelTime")),
+            durationMs = parseTime(value(positionXml, "TrackDuration")),
+            state = value(transportXml, "CurrentTransportState") ?: "UNKNOWN"
+        )
+    }.getOrNull()
+
+    private fun query(device: DlnaDevice, name: String): String {
+        val body = """<?xml version="1.0" encoding="utf-8"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+<s:Body><u:$name xmlns:u="${device.serviceType}"><InstanceID>0</InstanceID></u:$name></s:Body></s:Envelope>"""
+        val connection = (URL(device.controlUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 2500
+            readTimeout = 2500
+            doOutput = true
+            setRequestProperty("Content-Type", "text/xml; charset=utf-8")
+            setRequestProperty("SOAPACTION", "\" ${device.serviceType}#$name \"".replace("\" ", "\"").replace(" \"", "\""))
+        }
+        try {
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode !in 200..299) return ""
+            return connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun action(device: DlnaDevice, name: String, arguments: String) {
         val body = """<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
