@@ -706,95 +706,84 @@ private fun RemoteControlScreen(
             }
         }
 
-        Text("REMOTE CONTROL", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().background(PanelAlt, RoundedCornerShape(14.dp)).padding(8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = {
-                    playing = true
-                    if (castConnected) {
-                        if (video != null) {
-                            val started = runCatching { CastMediaSender.play(context, video) }.getOrDefault(false)
-                            if (!started) notice = "Google Cast session is not ready. Reconnect and try again."
-                        } else CastMediaSender.resume(context)
-                    } else if (device != null) {
-                        val selectedVideo = video
-                        scope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    if (selectedVideo != null) {
-                                        val streamUrl = LocalMediaHttpServer.urlFor(context, selectedVideo)
-                                        DlnaController.play(device, streamUrl, selectedVideo.name,
-                                            context.contentResolver.getType(selectedVideo.uri) ?: "video/mp4")
-                                    } else DlnaController.resume(device)
-                                }
-                                notice = if (selectedVideo != null) "Play command sent for ${selectedVideo.name}" else "Play command sent."
-                            } catch (error: Exception) {
-                                notice = "Playback failed: ${error.message ?: "receiver did not respond"}"
-                            }
-                        }
-                    } else notice = "Connect to a Google Cast or DLNA device first."
-                },
-                modifier = Modifier.weight(1f).height(54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "Play", modifier = Modifier.size(23.dp))
-                Spacer(Modifier.size(7.dp))
-                Text("Play", fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f).clickable { onChangeDevice() }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(24.dp))
+                Text("Device", color = PrimaryText, fontSize = 11.sp)
             }
-            Button(
-                onClick = {
-                    playing = false
-                    if (castConnected) CastMediaSender.pause(context)
-                    else if (device != null) scope.launch {
-                        try {
-                            withContext(Dispatchers.IO) { DlnaController.pause(device) }
-                            notice = "Pause command sent."
-                        } catch (error: Exception) {
-                            notice = "Pause failed: ${error.message ?: "receiver did not respond"}"
-                        }
-                    } else notice = "Connect to a casting device first."
-                },
-                modifier = Modifier.weight(1f).height(54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PanelAlt, contentColor = PrimaryText),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(Icons.Default.Pause, contentDescription = "Pause", modifier = Modifier.size(23.dp))
-                Spacer(Modifier.size(7.dp))
-                Text("Pause", fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f).clickable { notice = "Playlist controls depend on the receiver." }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.Movie, null, tint = PrimaryText, modifier = Modifier.size(24.dp))
+                Text("Playlist", color = PrimaryText, fontSize = 11.sp)
+            }
+            Column(Modifier.weight(1f).clickable { showSubtitlePicker = true }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.Subtitles, null, tint = PrimaryText, modifier = Modifier.size(24.dp))
+                Text("Subtitle", color = PrimaryText, fontSize = 11.sp)
+            }
+            Column(Modifier.weight(1f).clickable { showAudioPicker = true }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.Tune, null, tint = PrimaryText, modifier = Modifier.size(24.dp))
+                Text("Audio track", color = PrimaryText, fontSize = 11.sp)
             }
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-            TextButton(onClick = {
-                if (castConnected) {
-                    val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) - 10_000L }.getOrDefault(0L).coerceAtLeast(0L)
-                    CastMediaSender.seek(context, pos)
-                } else if (device != null) notice = "Relative seeking depends on the TV's DLNA implementation."
-            }) { Text("↶ 10s", color = PrimaryText) }
-            TextButton(onClick = {
-                if (castConnected) {
-                    val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) + 10_000L }.getOrDefault(10_000L)
-                    CastMediaSender.seek(context, pos)
-                } else if (device != null) notice = "Relative seeking depends on the TV's DLNA implementation."
-            }) { Text("10s ↷", color = PrimaryText) }
-        }
-
-        if (castConnected) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.size(250.dp).background(Color(0xFF35383D), RoundedCornerShape(125.dp)).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Surface(
+                    modifier = Modifier.size(64.dp).clickable {
+                        if (castConnected) CastMediaSender.setVolume(context, (volume + 0.1f).coerceAtMost(1f).toDouble())
+                        else notice = "Volume control depends on the DLNA receiver."
+                    }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
+                ) { Box(contentAlignment = Alignment.Center) { Text("🔊", fontSize = 22.sp) } }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Volume", color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("${(volume * 100).toInt()}%", color = MutedText, fontSize = 12.sp)
+                    Surface(
+                        modifier = Modifier.size(64.dp).clickable {
+                            if (castConnected) {
+                                val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) - 10_000L }.getOrDefault(0L).coerceAtLeast(0L)
+                                CastMediaSender.seek(context, pos)
+                            } else if (device != null) scope.launch { runCatching { withContext(Dispatchers.IO) { DlnaController.seek(device, 0L) } } }
+                        }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
+                    ) { Box(contentAlignment = Alignment.Center) { Text("⏮", color = PrimaryText, fontSize = 22.sp) } }
+                    Surface(
+                        modifier = Modifier.size(82.dp).clickable {
+                            playing = !playing
+                            if (castConnected) { if (playing) CastMediaSender.resume(context) else CastMediaSender.pause(context) }
+                            else if (device != null) scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { if (playing) DlnaController.resume(device) else DlnaController.pause(device) } }
+                                    .onFailure { notice = "Playback control failed: ${it.message ?: "receiver did not respond"}" }
+                            }
+                        }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
+                    ) { Box(contentAlignment = Alignment.Center) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = PrimaryText, modifier = Modifier.size(38.dp)) } }
+                    Surface(
+                        modifier = Modifier.size(64.dp).clickable {
+                            if (castConnected) {
+                                val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) + 10_000L }.getOrDefault(10_000L)
+                                CastMediaSender.seek(context, pos)
+                            } else if (device != null && video != null) scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { DlnaController.seek(device, 10_000L) } }
+                                    .onFailure { notice = "Seek failed: ${it.message ?: "receiver did not respond"}" }
+                            }
+                        }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
+                    ) { Box(contentAlignment = Alignment.Center) { Text("⏭", color = PrimaryText, fontSize = 22.sp) } }
                 }
-                Slider(value = volume, onValueChange = { volume = it; CastMediaSender.setVolume(context, it.toDouble()) })
+                Surface(
+                    modifier = Modifier.size(64.dp).clickable {
+                        if (castConnected) CastMediaSender.setVolume(context, (volume - 0.1f).coerceAtLeast(0f).toDouble())
+                        else notice = "Volume control depends on the DLNA receiver."
+                    }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
+                ) { Box(contentAlignment = Alignment.Center) { Text("🔉", fontSize = 22.sp) } }
             }
-        } else {
-            Text("Volume control is receiver-dependent for DLNA TVs.", color = MutedText, fontSize = 11.sp)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            TextButton(onClick = { notice = "Previous item requires receiver playlist support." }) { Text("⏮", color = PrimaryText, fontSize = 24.sp) }
+            TextButton(onClick = { notice = "Next item requires receiver playlist support." }) { Text("⏭", color = PrimaryText, fontSize = 24.sp) }
         }
 
         Text("TRACKS", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
