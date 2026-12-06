@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * The receiver must be on a network that can reach the phone's Wi-Fi IP.
  */
 object LocalMediaHttpServer {
-    private data class MediaSource(val uri: Uri, val mimeType: String, val length: Long)
+    private data class MediaSource(val uri: Uri, val mimeType: String, val length: Long, val createdAtMs: Long = System.currentTimeMillis())
     private val sources = ConcurrentHashMap<String, MediaSource>()
     @Volatile private var server: MediaServer? = null
 
@@ -26,6 +26,9 @@ object LocalMediaHttpServer {
             active.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
             server = active
         }
+        // Expire old share URLs so abandoned sessions do not accumulate in memory.
+        val expiry = System.currentTimeMillis() - 6 * 60 * 60 * 1000L
+        sources.entries.removeIf { it.value.createdAtMs < expiry }
         val token = UUID.randomUUID().toString()
         sources[token] = MediaSource(
             uri = video.uri,
@@ -45,11 +48,21 @@ object LocalMediaHttpServer {
                 }
         }.getOrDefault(emptyList())
 
-        // Prefer common Android Wi-Fi/hotspot interface names; then fall back to
-        // any private IPv4 interface. The HTTP server listens on all interfaces.
-        val host = addresses.firstOrNull { (name, _) ->
-            name.contains("wlan") || name.contains("ap") || name.contains("wifi")
-        }?.second ?: addresses.firstOrNull()?.second
+        // Prefer hotspot/Wi-Fi gateway-style addresses over mobile-data or VPN
+        // addresses. Receivers on the phone hotspot must be able to reach this IP.
+        val host = addresses
+            .sortedByDescending { (name, address) ->
+                when {
+                    address == "192.168.43.1" || address == "192.168.137.1" -> 100
+                    name.contains("wlan") || name.contains("swlan") || name.contains("wifi") -> 80
+                    name.contains("ap") || name.contains("softap") -> 70
+                    address.startsWith("192.168.") -> 60
+                    address.startsWith("172.") -> 40
+                    address.startsWith("10.") -> 20
+                    else -> 0
+                }
+            }
+            .firstOrNull()?.second
 
         require(!host.isNullOrBlank()) {
             "No local IPv4 address found. Turn on the phone hotspot and connect the receiver to it."
