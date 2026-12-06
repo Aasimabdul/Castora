@@ -850,7 +850,7 @@ private fun RemoteControlScreen(
                 }
             }
         }
-duplicate skip row        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("−", color = PrimaryText, fontSize = 22.sp, modifier = Modifier.clickable { volume = (volume - 0.1f).coerceAtLeast(0f); if (castConnected) CastMediaSender.setVolume(context, volume.toDouble()) })
             Slider(value = volume, onValueChange = { volume = it; if (castConnected) CastMediaSender.setVolume(context, it.toDouble()) }, modifier = Modifier.weight(1f), enabled = castConnected)
             Text("+", color = PrimaryText, fontSize = 22.sp, modifier = Modifier.clickable { volume = (volume + 0.1f).coerceAtMost(1f); if (castConnected) CastMediaSender.setVolume(context, volume.toDouble()) })
