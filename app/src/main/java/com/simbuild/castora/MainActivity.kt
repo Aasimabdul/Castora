@@ -861,8 +861,22 @@ private fun RemoteControlScreen(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            TextButton(onClick = { notice = "Previous item requires receiver playlist support." }) { Text("⏮", color = PrimaryText, fontSize = 24.sp) }
-            TextButton(onClick = { notice = "Next item requires receiver playlist support." }) { Text("⏭", color = PrimaryText, fontSize = 24.sp) }
+            TextButton(
+                onClick = {
+                    val index = videos.indexOfFirst { it.id == video?.id }
+                    val previous = videos.getOrNull(index - 1)
+                    if (previous != null) onPlayVideo(previous) else notice = "This is the first video in the library."
+                },
+                enabled = videos.isNotEmpty()
+            ) { Text("⏮", color = if (videos.isNotEmpty()) PrimaryText else MutedText, fontSize = 24.sp) }
+            TextButton(
+                onClick = {
+                    val index = videos.indexOfFirst { it.id == video?.id }
+                    val next = videos.getOrNull(if (index < 0) 0 else index + 1)
+                    if (next != null) onPlayVideo(next) else notice = "This is the last video in the library."
+                },
+                enabled = videos.isNotEmpty()
+            ) { Text("⏭", color = if (videos.isNotEmpty()) PrimaryText else MutedText, fontSize = 24.sp) }
         }
 
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
