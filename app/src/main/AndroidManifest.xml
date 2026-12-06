@@ -10,6 +10,8 @@
     <application
         android:allowBackup="true"
         android:label="Castora"
+        android:icon="@drawable/castora_icon"
+        android:roundIcon="@drawable/castora_icon"
         android:supportsRtl="true"
         android:theme="@style/Theme.Castora"
         android:usesCleartextTraffic="true">
