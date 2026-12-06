@@ -63,7 +63,7 @@ object DlnaController {
             readTimeout = 2500
             doOutput = true
             setRequestProperty("Content-Type", "text/xml; charset=utf-8")
-            setRequestProperty("SOAPACTION", "\" ${device.serviceType}#$name \"".replace("\" ", "\"").replace(" \"", "\""))
+            setRequestProperty("SOAPACTION", "\"${device.serviceType}#$name\"")
         }
         try {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
