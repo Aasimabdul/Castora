@@ -725,13 +725,14 @@ private fun RemoteControlScreen(
     var showPlaylist by remember { mutableStateOf(false) }
     var positionMs by remember(video?.uri) { mutableStateOf(0L) }
     var durationMs by remember(video?.uri) { mutableStateOf(video?.durationMs ?: 0L) }
+    var lastTransportState by remember(video?.uri) { mutableStateOf("UNKNOWN") }
     var notice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(castConnected, video?.uri) {
         tracks = CastMediaSender.tracks(context)
     }
 
-    LaunchedEffect(device, connected, castConnected, video?.uri) {
+    LaunchedEffect(device, connected, castConnected, video?.uri, videos) {
         while (true) {
             if (!castConnected && connected && device != null) {
                 val status = withContext(Dispatchers.IO) { DlnaController.queryPlaybackStatus(device) }
@@ -739,6 +740,16 @@ private fun RemoteControlScreen(
                     positionMs = status.positionMs
                     if (status.durationMs > 0L) durationMs = status.durationMs
                     playing = status.state.equals("PLAYING", true)
+                    val previousState = lastTransportState
+                    lastTransportState = status.state
+                    if (previousState.equals("PLAYING", true) && status.state.equals("STOPPED", true)) {
+                        val index = videos.indexOfFirst { it.id == video?.id }
+                        videos.getOrNull(index + 1)?.let { next ->
+                            onPlayVideo(next)
+                            positionMs = 0L
+                            durationMs = next.durationMs
+                        }
+                    }
                 }
             }
             delay(2000)
