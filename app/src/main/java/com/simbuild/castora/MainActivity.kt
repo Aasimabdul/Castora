@@ -567,6 +567,8 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
     var devices by remember { mutableStateOf<List<DlnaDevice>>(emptyList()) }
     var scanning by remember { mutableStateOf(true) }
     var scanError by remember { mutableStateOf(false) }
+    var showConnectionDoctor by remember { mutableStateOf(false) }
+    var connectionReport by remember { mutableStateOf("") }
     val castContext = remember {
         runCatching { CastContext.getSharedInstance(context) }.getOrNull()
     }
@@ -664,6 +666,40 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
             }
         }
         Text("Discovery is not the same as connection. Select a DLNA receiver, then choose a video to send.", color = MutedText, fontSize = 11.sp)
+        TextButton(onClick = {
+            val addresses = runCatching {
+                NetworkInterface.getNetworkInterfaces().toList()
+                    .filter { it.isUp && !it.isLoopback }
+                    .flatMap { iface ->
+                        iface.inetAddresses.toList()
+                            .filterIsInstance<Inet4Address>()
+                            .filter { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                            .map { "${iface.name}: ${it.hostAddress}" }
+                    }.distinct()
+            }.getOrDefault(emptyList())
+            connectionReport = (listOf(
+                if (addresses.isEmpty()) "No private IPv4 address found." else "Phone local IPv4 addresses:"
+            ) + addresses + listOf(
+                "",
+                "Hotspot checklist:",
+                "• Connect laptop to this phone's hotspot.",
+                "• Start Beam and enable its DLNA receiver.",
+                "• Allow Beam through the laptop firewall on Private networks.",
+                "• Tap Scan again.",
+                "",
+                "If Beam still isn't listed, hotspot firmware may block SSDP multicast. Use the same Wi-Fi network or manual receiver discovery."
+            )).joinToString("\n")
+            showConnectionDoctor = true
+        }) { Text("Connection Doctor · IP check", color = Cyan) }
+    }
+    if (showConnectionDoctor) {
+        AlertDialog(
+            onDismissRequest = { showConnectionDoctor = false },
+            title = { Text("Connection Doctor") },
+            text = { Text(connectionReport, color = MutedText) },
+            confirmButton = { TextButton(onClick = { showConnectionDoctor = false; scanning = true; scanError = false }) { Text("Scan again", color = Cyan) } },
+            dismissButton = { TextButton(onClick = { showConnectionDoctor = false }) { Text("Close") } }
+        )
     }
 }
 
