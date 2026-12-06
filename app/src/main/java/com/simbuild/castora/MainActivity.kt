@@ -88,6 +88,9 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.net.Inet4Address
+import java.net.NetworkInterface
 
 private var Night = Color(0xFF080D18)
 private var Panel = Color(0xFF111A29)
@@ -276,6 +279,27 @@ private fun CastoraApp() {
                 device = activeDlnaDevice,
                 connected = dlnaConnected,
                 video = currentVideo,
+                videos = videos,
+                onPlayVideo = { video ->
+                    currentVideo = video
+                    if (CastMediaSender.isConnected(context)) {
+                        CastMediaSender.play(context, video)
+                    } else {
+                        val target = activeDlnaDevice
+                        if (target != null) scope.launch {
+                            try {
+                                val streamUrl = withContext(Dispatchers.IO) { LocalMediaHttpServer.urlFor(context, video) }
+                                withContext(Dispatchers.IO) {
+                                    DlnaController.play(target, streamUrl, video.name, context.contentResolver.getType(video.uri) ?: "video/mp4")
+                                }
+                                dlnaConnected = true
+                            } catch (error: Exception) {
+                                dlnaConnected = false
+                                Toast.makeText(context, "Playback failed: ${error.message ?: "receiver rejected the video"}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                },
                 onBack = { showRemote = false },
                 onChangeDevice = {
                     returnToRemoteAfterDeviceSelection = true
@@ -648,6 +672,8 @@ private fun RemoteControlScreen(
     device: DlnaDevice?,
     connected: Boolean,
     video: LocalVideo?,
+    videos: List<LocalVideo>,
+    onPlayVideo: (LocalVideo) -> Unit,
     onBack: () -> Unit,
     onChangeDevice: () -> Unit
 ) {
@@ -660,10 +686,27 @@ private fun RemoteControlScreen(
     var tracks by remember { mutableStateOf<List<MediaTrack>>(emptyList()) }
     var showAudioPicker by remember { mutableStateOf(false) }
     var showSubtitlePicker by remember { mutableStateOf(false) }
+    var showPlaylist by remember { mutableStateOf(false) }
+    var positionMs by remember(video?.uri) { mutableStateOf(0L) }
+    var durationMs by remember(video?.uri) { mutableStateOf(video?.durationMs ?: 0L) }
     var notice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(castConnected, video?.uri) {
         tracks = CastMediaSender.tracks(context)
+    }
+
+    LaunchedEffect(device, connected, castConnected, video?.uri) {
+        while (true) {
+            if (!castConnected && connected && device != null) {
+                val status = withContext(Dispatchers.IO) { DlnaController.queryPlaybackStatus(device) }
+                if (status != null) {
+                    positionMs = status.positionMs
+                    if (status.durationMs > 0L) durationMs = status.durationMs
+                    playing = status.state.equals("PLAYING", true)
+                }
+            }
+            delay(2000)
+        }
     }
 
     Column(
@@ -715,7 +758,7 @@ private fun RemoteControlScreen(
                 Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(24.dp))
                 Text("Device", color = PrimaryText, fontSize = 11.sp)
             }
-            Column(Modifier.weight(1f).clickable { notice = "Playlist controls depend on the receiver." }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).clickable { showPlaylist = true }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.Movie, null, tint = PrimaryText, modifier = Modifier.size(24.dp))
                 Text("Playlist", color = PrimaryText, fontSize = 11.sp)
             }
@@ -786,6 +829,30 @@ private fun RemoteControlScreen(
             TextButton(onClick = { notice = "Next item requires receiver playlist support." }) { Text("⏭", color = PrimaryText, fontSize = 24.sp) }
         }
 
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Slider(
+                value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
+                onValueChange = { fraction -> positionMs = (durationMs * fraction).toLong() },
+                onValueChangeFinished = {
+                    if (durationMs > 0L) {
+                        val target = positionMs
+                        if (castConnected) CastMediaSender.seek(context, target)
+                        else if (device != null) scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { DlnaController.seek(device, target) } }
+                                .onFailure { notice = "Seek failed: ${it.message ?: "receiver does not support seeking"}" }
+                        }
+                    }
+                },
+                enabled = durationMs > 0L && (castConnected || (connected && device != null)),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatDuration(positionMs), color = MutedText, fontSize = 11.sp)
+                Text(formatDuration(durationMs), color = MutedText, fontSize = 11.sp)
+            }
+            Text(if (castConnected) "Google Cast · status from Cast session" else if (connected) "DLNA · receiver status sync every 2 seconds when supported" else "Connect to a receiver to sync playback", color = MutedText, fontSize = 10.sp)
+        }
+
         Text("TRACKS", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         Surface(modifier = Modifier.fillMaxWidth().clickable { showAudioPicker = true }, color = Panel, shape = RoundedCornerShape(14.dp)) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -813,6 +880,31 @@ private fun RemoteControlScreen(
         Spacer(Modifier.height(12.dp))
     }
 
+    if (showPlaylist) {
+        AlertDialog(
+            onDismissRequest = { showPlaylist = false },
+            title = { Text("Playlist · ${videos.size} videos") },
+            text = {
+                if (videos.isEmpty()) Text("No videos found in your library.", color = MutedText)
+                else LazyColumn(Modifier.height(320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(videos, key = { it.id }) { item ->
+                        TextButton(onClick = {
+                            onPlayVideo(item)
+                            positionMs = 0L
+                            durationMs = item.durationMs
+                            showPlaylist = false
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(item.name, color = PrimaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(formatDuration(item.durationMs), color = MutedText, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPlaylist = false }) { Text("Close") } }
+        )
+    }
     if (showAudioPicker) {
         val audioTracks = tracks.filter { it.type == MediaTrack.TYPE_AUDIO }
         AlertDialog(
