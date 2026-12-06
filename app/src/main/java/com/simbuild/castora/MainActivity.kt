@@ -99,21 +99,11 @@ private var Cyan = Color(0xFF55E6E0)
 private var PrimaryText = Color(0xFFF3F7FC)
 private var MutedText = Color(0xFF9BAABD)
 
-private fun applyPalette(light: Boolean) {
-    if (light) {
-        Night = Color(0xFFF5F7FA)
-        Panel = Color(0xFFFFFFFF)
-        PanelAlt = Color(0xFFEAF0F6)
-        Cyan = Color(0xFF087F8C)
-        PrimaryText = Color(0xFF17212F)
-        MutedText = Color(0xFF5E6B7A)
-    } else {
-        Night = Color(0xFF080D18)
-        Panel = Color(0xFF111A29)
-        PanelAlt = Color(0xFF182538)
-        Cyan = Color(0xFF55E6E0)
-        PrimaryText = Color(0xFFF3F7FC)
-        MutedText = Color(0xFF9BAABD)
+private fun applyPalette(theme: String) {
+    when (theme) {
+        "amoled" -> { Night = Color(0xFF000000); Panel = Color(0xFF090909); PanelAlt = Color(0xFF141414); Cyan = Color.White; PrimaryText = Color.White; MutedText = Color(0xFFAAAAAA) }
+        "light" -> { Night = Color(0xFFF5F6F8); Panel = Color.White; PanelAlt = Color(0xFFE9EDF2); Cyan = Color(0xFF1769AA); PrimaryText = Color(0xFF18202A); MutedText = Color(0xFF5E6875) }
+        else -> { Night = Color(0xFF080D18); Panel = Color(0xFF111A29); PanelAlt = Color(0xFF182538); Cyan = Color(0xFF55E6E0); PrimaryText = Color(0xFFF3F7FC); MutedText = Color(0xFF9BAABD) }
     }
 }
 
@@ -130,10 +120,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val light = getSharedPreferences("castora", Context.MODE_PRIVATE).getBoolean("light_theme", false)
-        applyPalette(light)
-        window.statusBarColor = if (light) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8, 13, 24)
-        window.navigationBarColor = if (light) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8, 13, 24)
+        val theme = getSharedPreferences("castora", Context.MODE_PRIVATE).getString("theme", "dark") ?: "dark"
+        applyPalette(theme)
+        val light = theme == "light"
+        window.statusBarColor = if (theme == "amoled") android.graphics.Color.BLACK else if (light) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8, 13, 24)
+        window.navigationBarColor = window.statusBarColor
         window.decorView.systemUiVisibility = if (light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
@@ -164,7 +155,7 @@ private fun CastoraApp() {
     var showDevices by remember { mutableStateOf(false) }
     var returnToRemoteAfterDeviceSelection by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var lightTheme by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getBoolean("light_theme", false)) }
+    var appTheme by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("theme", "dark") ?: "dark") }
     var folderTree by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("folder_tree", null)) }
     var showRemote by remember { mutableStateOf(false) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
@@ -225,9 +216,9 @@ private fun CastoraApp() {
     Box(Modifier.fillMaxSize().background(Night)) {
         when {
             showSettings -> SettingsScreen(
-                lightTheme = lightTheme,
+                appTheme = appTheme,
                 folderTree = folderTree,
-                onThemeChange = { enabled -> lightTheme = enabled; applyPalette(enabled); (context as? ComponentActivity)?.window?.let { window -> window.statusBarColor = if (enabled) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8,13,24); window.navigationBarColor = window.statusBarColor; window.decorView.systemUiVisibility = if (enabled) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0 }; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().putBoolean("light_theme", enabled).apply() },
+                onThemeChange = { theme -> appTheme = theme; applyPalette(theme); (context as? ComponentActivity)?.window?.let { window -> val light = theme == "light"; window.statusBarColor = if (theme == "amoled") android.graphics.Color.BLACK else if (light) android.graphics.Color.rgb(245,247,250) else android.graphics.Color.rgb(8,13,24); window.navigationBarColor = window.statusBarColor; window.decorView.systemUiVisibility = if (light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0 }; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().putString("theme", theme).apply() },
                 onChooseFolder = { folderPicker.launch(null) },
                 onClearFolder = { folderTree = null; context.getSharedPreferences("castora", Context.MODE_PRIVATE).edit().remove("folder_tree").apply(); scope.launch { loading = true; videos = withContext(Dispatchers.IO) { queryVideos(context, null) }; loading = false } },
                 onBack = { showSettings = false }
@@ -362,9 +353,9 @@ private fun CastoraApp() {
 
 @Composable
 private fun SettingsScreen(
-    lightTheme: Boolean,
+    appTheme: String,
     folderTree: String?,
-    onThemeChange: (Boolean) -> Unit,
+    onThemeChange: (String) -> Unit,
     onChooseFolder: () -> Unit,
     onClearFolder: () -> Unit,
     onBack: () -> Unit
@@ -387,16 +378,16 @@ private fun SettingsScreen(
                 Text("App theme", color = PrimaryText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Text("Choose a comfortable look", color = MutedText, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(false to "Dark", true to "Light").forEach { (light, label) ->
+                    listOf("amoled" to "AMOLED", "dark" to "Dark", "light" to "White").forEach { (theme, label) ->
                         Surface(
-                            modifier = Modifier.weight(1f).clickable { onThemeChange(light) },
-                            color = if (lightTheme == light) Cyan.copy(alpha = 0.18f) else PanelAlt,
+                            modifier = Modifier.weight(1f).clickable { onThemeChange(theme) },
+                            color = if (appTheme == theme) Cyan.copy(alpha = 0.18f) else PanelAlt,
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Row(Modifier.padding(13.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (light) Icons.Default.LightMode else Icons.Default.DarkMode, null, tint = Cyan, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.size(7.dp))
-                                Text(label, color = PrimaryText, fontWeight = FontWeight.Medium)
+                            Row(Modifier.padding(9.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (theme == "light") Icons.Default.LightMode else Icons.Default.DarkMode, null, tint = Cyan, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(5.dp))
+                                Text(label, color = PrimaryText, fontWeight = FontWeight.Medium, fontSize = 11.sp)
                             }
                         }
                     }
@@ -826,12 +817,6 @@ private fun RemoteControlScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Surface(
-                    modifier = Modifier.size(64.dp).clickable {
-                        if (castConnected) CastMediaSender.setVolume(context, (volume + 0.1f).coerceAtMost(1f).toDouble())
-                        else notice = "Volume control depends on the DLNA receiver."
-                    }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
-                ) { Box(contentAlignment = Alignment.Center) { Text("🔊", fontSize = 22.sp) } }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Surface(
                         modifier = Modifier.size(64.dp).clickable {
@@ -863,33 +848,13 @@ private fun RemoteControlScreen(
                         }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
                     ) { Box(contentAlignment = Alignment.Center) { Text("⏭", color = PrimaryText, fontSize = 22.sp) } }
                 }
-                Surface(
-                    modifier = Modifier.size(64.dp).clickable {
-                        if (castConnected) CastMediaSender.setVolume(context, (volume - 0.1f).coerceAtLeast(0f).toDouble())
-                        else notice = "Volume control depends on the DLNA receiver."
-                    }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
-                ) { Box(contentAlignment = Alignment.Center) { Text("🔉", fontSize = 22.sp) } }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            TextButton(
-                onClick = {
-                    val index = videos.indexOfFirst { it.id == video?.id }
-                    val previous = videos.getOrNull(index - 1)
-                    if (previous != null) onPlayVideo(previous) else notice = "This is the first video in the library."
-                },
-                enabled = videos.isNotEmpty()
-            ) { Text("⏮", color = if (videos.isNotEmpty()) PrimaryText else MutedText, fontSize = 24.sp) }
-            TextButton(
-                onClick = {
-                    val index = videos.indexOfFirst { it.id == video?.id }
-                    val next = videos.getOrNull(if (index < 0) 0 else index + 1)
-                    if (next != null) onPlayVideo(next) else notice = "This is the last video in the library."
-                },
-                enabled = videos.isNotEmpty()
-            ) { Text("⏭", color = if (videos.isNotEmpty()) PrimaryText else MutedText, fontSize = 24.sp) }
+duplicate skip row        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("−", color = PrimaryText, fontSize = 22.sp, modifier = Modifier.clickable { volume = (volume - 0.1f).coerceAtLeast(0f); if (castConnected) CastMediaSender.setVolume(context, volume.toDouble()) })
+            Slider(value = volume, onValueChange = { volume = it; if (castConnected) CastMediaSender.setVolume(context, it.toDouble()) }, modifier = Modifier.weight(1f), enabled = castConnected)
+            Text("+", color = PrimaryText, fontSize = 22.sp, modifier = Modifier.clickable { volume = (volume + 0.1f).coerceAtMost(1f); if (castConnected) CastMediaSender.setVolume(context, volume.toDouble()) })
         }
-
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Slider(
                 value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
@@ -914,25 +879,6 @@ private fun RemoteControlScreen(
             Text(if (castConnected) "Google Cast · status from Cast session" else if (connected) "DLNA · receiver status sync every 2 seconds when supported" else "Connect to a receiver to sync playback", color = MutedText, fontSize = 10.sp)
         }
 
-        Text("TRACKS", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        Surface(modifier = Modifier.fillMaxWidth().clickable { showAudioPicker = true }, color = Panel, shape = RoundedCornerShape(14.dp)) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Audio track", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(tracks.firstOrNull { it.type == MediaTrack.TYPE_AUDIO }?.let { it.name ?: it.language ?: "Audio track available" } ?: if (castConnected) "No receiver-reported audio tracks" else "Not exposed by this DLNA renderer", color = MutedText, fontSize = 11.sp)
-                }
-                Text("›", color = Cyan, fontSize = 22.sp)
-            }
-        }
-        Surface(modifier = Modifier.fillMaxWidth().clickable { showSubtitlePicker = true }, color = Panel, shape = RoundedCornerShape(14.dp)) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Subtitles", color = PrimaryText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    Text(tracks.firstOrNull { it.type == MediaTrack.TYPE_TEXT }?.let { it.name ?: it.language ?: "Subtitles available" } ?: if (castConnected) "No receiver-reported subtitle tracks" else "Not exposed by this DLNA renderer", color = MutedText, fontSize = 11.sp)
-                }
-                Text("›", color = Cyan, fontSize = 22.sp)
-            }
-        }
         TextButton(onClick = {
             if (castConnected) CastMediaSender.stop(context)
             if (device != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { DlnaController.stop(device) } }
