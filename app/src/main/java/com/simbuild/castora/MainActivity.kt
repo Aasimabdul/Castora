@@ -10,6 +10,9 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.DocumentsContract
 import android.view.View
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -62,6 +65,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -158,12 +163,14 @@ private fun CastoraApp() {
     var appTheme by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("theme", "dark") ?: "dark") }
     var folderTree by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("folder_tree", null)) }
     var showRemote by remember { mutableStateOf(false) }
+    var showWebTab by remember { mutableStateOf(false) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = showSettings || showRemote || showDevices) {
+    BackHandler(enabled = showSettings || showRemote || showDevices || showWebTab) {
         when {
             showSettings -> showSettings = false
+            showWebTab -> showWebTab = false
             showDevices -> {
                 showDevices = false
                 if (!returnToRemoteAfterDeviceSelection) showRemote = false
@@ -266,6 +273,7 @@ private fun CastoraApp() {
                     }
                 }
             )
+            showWebTab -> WebTabScreen(onBack = { showWebTab = false })
             showRemote -> RemoteControlScreen(
                 device = activeDlnaDevice,
                 connected = dlnaConnected,
@@ -345,7 +353,8 @@ private fun CastoraApp() {
                         else -> showRemote = true
                     }
                 },
-                onDeviceClick = { showDevices = true }
+                onDeviceClick = { showDevices = true },
+                onWebClick = { showWebTab = true }
             )
         }
     }
@@ -427,7 +436,8 @@ private fun LibraryScreen(
     onFolderClick: (String) -> Unit,
     onVideoClick: (LocalVideo) -> Unit,
     onDeviceClick: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onWebClick: () -> Unit
 ) {
     val folders = remember(videos) { videos.groupBy { it.folder }.toSortedMap(String.CASE_INSENSITIVE_ORDER) }
     Column(
@@ -441,6 +451,16 @@ private fun LibraryScreen(
                 Text("Your videos, all in one place", fontSize = 13.sp, color = MutedText)
             }
             Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Cyan, modifier = Modifier.size(26.dp).clickable(onClick = onSettingsClick))
+        }
+        Surface(modifier = Modifier.fillMaxWidth().clickable(onClick = onWebClick), color = Panel, shape = RoundedCornerShape(16.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Default.Search, contentDescription = null, tint = Cyan, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("New Tab · Web", color = PrimaryText, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                    Text("Open websites or paste a video link", color = MutedText, fontSize = 12.sp)
+                }
+                Text("›", color = MutedText, fontSize = 25.sp)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterPill("All videos", true)
@@ -495,6 +515,106 @@ private fun LibraryScreen(
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun WebTabScreen(onBack: () -> Unit) {
+    var address by remember { mutableStateOf("") }
+    var currentUrl by remember { mutableStateOf("https://www.google.com") }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    val shortcuts = listOf(
+        "Google" to "https://www.google.com",
+        "YouTube" to "https://m.youtube.com",
+        "Wikipedia" to "https://www.wikipedia.org",
+        "Reddit" to "https://www.reddit.com",
+        "Instagram" to "https://www.instagram.com",
+        "Facebook" to "https://www.facebook.com"
+    )
+    fun openAddress(raw: String) {
+        val value = raw.trim()
+        if (value.isBlank()) return
+        currentUrl = when {
+            value.startsWith("https://", true) || value.startsWith("http://", true) -> value
+            value.contains(" ") || !value.contains(".") -> "https://www.google.com/search?q=" + Uri.encode(value)
+            else -> "https://$value"
+        }
+        address = currentUrl
+    }
+    Column(
+        Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("‹", color = PrimaryText, fontSize = 30.sp, modifier = Modifier.clickable(onClick = onBack))
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("New Tab", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text("Browse and play web videos", color = MutedText, fontSize = 12.sp)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = address,
+                onValueChange = { address = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text("Search or paste video link", color = MutedText, fontSize = 13.sp) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = PrimaryText, unfocusedTextColor = PrimaryText,
+                    focusedBorderColor = Cyan, unfocusedBorderColor = PanelAlt,
+                    cursorColor = Cyan, focusedContainerColor = Panel, unfocusedContainerColor = Panel
+                )
+            )
+            Button(onClick = { openAddress(address); webView?.let { it.loadUrl(currentUrl) } }, colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)) {
+                Text("Go")
+            }
+        }
+        if (currentUrl == "https://www.google.com") {
+            Text("QUICK ACCESS", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                shortcuts.chunked(3).forEach { rowItems ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { (label, url) ->
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable {
+                                    address = url
+                                    currentUrl = url
+                                    webView?.loadUrl(url)
+                                },
+                                color = Panel, shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Box(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                    Text(label, color = PrimaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    settings.loadsImagesAutomatically = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {}
+                    webView = this
+                    loadUrl(currentUrl)
+                }
+            },
+            update = { view ->
+                webView = view
+                if (view.url != currentUrl) view.loadUrl(currentUrl)
+            }
+        )
     }
 }
 
