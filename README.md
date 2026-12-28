@@ -14,8 +14,9 @@
 - Initial media handoff and playback controls for supported receivers.
 - Cast volume control and audio/text-track selection when the receiver exposes those tracks.
 - A remote-first flow: selecting a video opens the remote screen; there is no separate local playback screen.
+- A **New Tab · Web** screen with an address/search bar, direct video-link navigation, and quick shortcuts for Google, YouTube, Wikipedia, Reddit, Instagram, and Facebook. Web playback depends on the website's Android WebView support; sites that block embedded playback may still require opening their own supported player.
 
-## Receiver compatibility matters
+## Web playback compatibility\n\nThe New Tab screen uses Android WebView with JavaScript, DOM storage, and media playback enabled. Paste a full `https://` video URL or enter a website/search term. Some streaming sites restrict playback inside embedded browsers, require sign-in, or use DRM that WebView cannot play; those restrictions are site-controlled.\n\n## Receiver compatibility matters
 
 Google Cast and DLNA / UPnP are separate protocols. A DLNA-only TV will not appear in the Google Cast picker, and a Cast-only receiver may not appear in DLNA discovery. Audio track selection, subtitles, seeking, volume, and picture/aspect-ratio controls depend on the receiver and media format. The default Google Cast receiver does not provide every advanced audio-track capability. The app must not claim a device is connected merely because it was discovered.
 
