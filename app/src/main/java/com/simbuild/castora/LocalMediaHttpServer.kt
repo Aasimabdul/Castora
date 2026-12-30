@@ -19,7 +19,10 @@ object LocalMediaHttpServer {
 
     @Synchronized
     fun urlFor(context: Context, video: LocalVideo): String {
+        // Web videos are fetched by the receiver directly.
+        if (video.uri.scheme == "http" || video.uri.scheme == "https") return video.uri.toString()
         val appContext = context.applicationContext
+        CastService.start(appContext)
         var active = server
         if (active == null) {
             active = MediaServer(appContext)
@@ -140,4 +143,17 @@ object LocalMediaHttpServer {
             return response
         }
     }
+}
+
+/** MIME type for a library file or a web video link. */
+internal fun mimeOf(context: Context, video: LocalVideo): String =
+    context.contentResolver.getType(video.uri) ?: webMime(video.uri.toString())
+
+internal fun webMime(url: String): String = when (url.substringBefore('?').substringAfterLast('.').lowercase()) {
+    "m3u8" -> "application/x-mpegURL"
+    "mpd" -> "application/dash+xml"
+    "webm" -> "video/webm"
+    "mkv" -> "video/x-matroska"
+    "mov" -> "video/quicktime"
+    else -> "video/mp4"
 }
