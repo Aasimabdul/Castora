@@ -22,7 +22,7 @@ object CastMediaSender {
         }.getOrNull() ?: return false
         val remoteClient = session.remoteMediaClient ?: return false
         val streamUrl = LocalMediaHttpServer.urlFor(context, video)
-        val mimeType = context.contentResolver.getType(video.uri) ?: "video/mp4"
+        val mimeType = mimeOf(context, video)
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
             putString(MediaMetadata.KEY_TITLE, video.name)
         }

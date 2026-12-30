@@ -18,7 +18,9 @@ data class DlnaDevice(
     val manufacturer: String,
     val location: String,
     val controlUrl: String,
-    val serviceType: String
+    val serviceType: String,
+    val renderingUrl: String = "",
+    val renderingType: String = ""
 )
 
 /**
@@ -124,6 +126,8 @@ object DlnaDiscovery {
             var serviceType = ""
             var controlPath = ""
             var currentServiceType = ""
+            var renderingPath = ""
+            var renderingType = ""
             var tag = ""
 
             while (parser.eventType != XmlPullParser.END_DOCUMENT) {
@@ -147,6 +151,11 @@ object DlnaDiscovery {
                                     serviceType = currentServiceType
                                     controlPath = value
                                 }
+                                inService && tag == "controlurl" &&
+                                    currentServiceType.contains("RenderingControl", true) -> {
+                                    renderingType = currentServiceType
+                                    renderingPath = value
+                                }
                             }
                         }
                     }
@@ -163,7 +172,9 @@ object DlnaDiscovery {
                 manufacturer = manufacturer,
                 location = location,
                 controlUrl = resolveUrl(location, controlPath),
-                serviceType = serviceType
+                serviceType = serviceType,
+                renderingUrl = if (renderingPath.isBlank()) "" else resolveUrl(location, renderingPath),
+                renderingType = renderingType
             )
         } finally {
             connection.disconnect()

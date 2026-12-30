@@ -27,6 +27,15 @@ object DlnaController {
     }
 
 
+    fun setVolume(device: DlnaDevice, percent: Int) {
+        if (device.renderingUrl.isBlank()) return
+        action(
+            device.copy(controlUrl = device.renderingUrl, serviceType = device.renderingType),
+            "SetVolume",
+            "<Channel>Master</Channel><DesiredVolume>${percent.coerceIn(0, 100)}</DesiredVolume>"
+        )
+    }
+
     data class PlaybackStatus(val positionMs: Long, val durationMs: Long, val state: String)
 
     /** Read the receiver's current timeline/state; unsupported renderers return null. */

@@ -16,6 +16,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -97,12 +98,12 @@ import kotlinx.coroutines.delay
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
-private var Night = Color(0xFF080D18)
-private var Panel = Color(0xFF111A29)
-private var PanelAlt = Color(0xFF182538)
-private var Cyan = Color(0xFF55E6E0)
-private var PrimaryText = Color(0xFFF3F7FC)
-private var MutedText = Color(0xFF9BAABD)
+internal var Night by mutableStateOf(Color(0xFF080D18))
+internal var Panel by mutableStateOf(Color(0xFF111A29))
+internal var PanelAlt by mutableStateOf(Color(0xFF182538))
+internal var Cyan by mutableStateOf(Color(0xFF55E6E0))
+internal var PrimaryText by mutableStateOf(Color(0xFFF3F7FC))
+internal var MutedText by mutableStateOf(Color(0xFF9BAABD))
 
 private fun applyPalette(theme: String) {
     when (theme) {
@@ -121,7 +122,7 @@ data class LocalVideo(
     val durationMs: Long
 )
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -258,7 +259,7 @@ private fun CastoraApp() {
                                     device,
                                     streamUrl,
                                     videoToResume.name,
-                                    context.contentResolver.getType(videoToResume.uri) ?: "video/mp4"
+                                    mimeOf(context, videoToResume)
                                 )
                             }
                             dlnaConnected = true
@@ -273,7 +274,23 @@ private fun CastoraApp() {
                     }
                 }
             )
-            showWebTab -> WebTabScreen(onBack = { showWebTab = false })
+            showWebTab -> WebTabScreen(onBack = { showWebTab = false }, onCast = { video ->
+                currentVideo = video
+                showWebTab = false
+                val target = activeDlnaDevice
+                when {
+                    CastMediaSender.isConnected(context) -> { CastMediaSender.play(context, video); showRemote = true }
+                    target != null -> {
+                        showRemote = true
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { DlnaController.play(target, video.uri.toString(), video.name, mimeOf(context, video)) } }
+                                .onSuccess { dlnaConnected = true }
+                                .onFailure { dlnaConnected = false; Toast.makeText(context, "Couldn't cast: ${it.message ?: "receiver rejected the video"}", Toast.LENGTH_LONG).show() }
+                        }
+                    }
+                    else -> { returnToRemoteAfterDeviceSelection = true; showRemote = true; showDevices = true }
+                }
+            })
             showRemote -> RemoteControlScreen(
                 device = activeDlnaDevice,
                 connected = dlnaConnected,
@@ -289,7 +306,7 @@ private fun CastoraApp() {
                             try {
                                 val streamUrl = withContext(Dispatchers.IO) { LocalMediaHttpServer.urlFor(context, video) }
                                 withContext(Dispatchers.IO) {
-                                    DlnaController.play(target, streamUrl, video.name, context.contentResolver.getType(video.uri) ?: "video/mp4")
+                                    DlnaController.play(target, streamUrl, video.name, mimeOf(context, video))
                                 }
                                 dlnaConnected = true
                             } catch (error: Exception) {
@@ -328,7 +345,7 @@ private fun CastoraApp() {
                                         dlnaTarget,
                                         streamUrl,
                                         video.name,
-                                        context.contentResolver.getType(video.uri) ?: "video/mp4"
+                                        mimeOf(context, video)
                                     )
                                 }
                                 dlnaConnected = true
@@ -462,11 +479,6 @@ private fun LibraryScreen(
                 Text("›", color = MutedText, fontSize = 25.sp)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterPill("All videos", true)
-            FilterPill("Folders", false)
-            FilterPill("Recent", false)
-        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text("Folders", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PrimaryText)
             Text("${folders.size} folders", fontSize = 12.sp, color = MutedText)
@@ -515,113 +527,6 @@ private fun LibraryScreen(
             }
         }
         Spacer(Modifier.height(4.dp))
-    }
-}
-
-@Composable
-private fun WebTabScreen(onBack: () -> Unit) {
-    var address by remember { mutableStateOf("") }
-    var currentUrl by remember { mutableStateOf("https://www.google.com") }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    val shortcuts = listOf(
-        "Google" to "https://www.google.com",
-        "YouTube" to "https://m.youtube.com",
-        "Wikipedia" to "https://www.wikipedia.org",
-        "Reddit" to "https://www.reddit.com",
-        "Instagram" to "https://www.instagram.com",
-        "Facebook" to "https://www.facebook.com"
-    )
-    fun openAddress(raw: String) {
-        val value = raw.trim()
-        if (value.isBlank()) return
-        currentUrl = when {
-            value.startsWith("https://", true) || value.startsWith("http://", true) -> value
-            value.contains(" ") || !value.contains(".") -> "https://www.google.com/search?q=" + Uri.encode(value)
-            else -> "https://$value"
-        }
-        address = currentUrl
-    }
-    Column(
-        Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("‹", color = PrimaryText, fontSize = 30.sp, modifier = Modifier.clickable(onClick = onBack))
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("New Tab", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text("Browse and play web videos", color = MutedText, fontSize = 12.sp)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = address,
-                onValueChange = { address = it },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text("Search or paste video link", color = MutedText, fontSize = 13.sp) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = PrimaryText, unfocusedTextColor = PrimaryText,
-                    focusedBorderColor = Cyan, unfocusedBorderColor = PanelAlt,
-                    cursorColor = Cyan, focusedContainerColor = Panel, unfocusedContainerColor = Panel
-                )
-            )
-            Button(onClick = { openAddress(address); webView?.let { it.loadUrl(currentUrl) } }, colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)) {
-                Text("Go")
-            }
-        }
-        if (currentUrl == "https://www.google.com") {
-            Text("QUICK ACCESS", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                shortcuts.chunked(3).forEach { rowItems ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowItems.forEach { (label, url) ->
-                            Surface(
-                                modifier = Modifier.weight(1f).clickable {
-                                    address = url
-                                    currentUrl = url
-                                    webView?.loadUrl(url)
-                                },
-                                color = Panel, shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Box(Modifier.padding(vertical = 14.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, color = PrimaryText, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-        }
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            factory = { context ->
-                WebView(context).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.loadsImagesAutomatically = true
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-                    webChromeClient = WebChromeClient()
-                    webViewClient = object : WebViewClient() {}
-                    webView = this
-                    loadUrl(currentUrl)
-                }
-            },
-            update = { view ->
-                webView = view
-                if (view.url != currentUrl) view.loadUrl(currentUrl)
-            }
-        )
-    }
-}
-
-@Composable
-private fun FilterPill(label: String, selected: Boolean) {
-    Surface(color = if (selected) Cyan else PanelAlt, shape = RoundedCornerShape(24.dp)) {
-        Text(label, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), color = if (selected) Night else MutedText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -814,275 +719,6 @@ private fun DevicePickerScreen(onBack: () -> Unit, onDlnaDeviceSelected: (DlnaDe
     }
 }
 
-@Composable
-private fun RemoteControlScreen(
-    device: DlnaDevice?,
-    connected: Boolean,
-    video: LocalVideo?,
-    videos: List<LocalVideo>,
-    onPlayVideo: (LocalVideo) -> Unit,
-    onBack: () -> Unit,
-    onChangeDevice: () -> Unit
-) {
-    val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val castConnected = CastMediaSender.isConnected(context)
-    val castName = CastMediaSender.connectedDeviceName(context)
-    var playing by remember { mutableStateOf(true) }
-    var volume by remember { mutableStateOf(0.65f) }
-    var tracks by remember { mutableStateOf<List<MediaTrack>>(emptyList()) }
-    var showAudioPicker by remember { mutableStateOf(false) }
-    var showSubtitlePicker by remember { mutableStateOf(false) }
-    var showPlaylist by remember { mutableStateOf(false) }
-    var positionMs by remember(video?.uri) { mutableStateOf(0L) }
-    var durationMs by remember(video?.uri) { mutableStateOf(video?.durationMs ?: 0L) }
-    var lastTransportState by remember(video?.uri) { mutableStateOf("UNKNOWN") }
-    var notice by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(castConnected, video?.uri) {
-        tracks = CastMediaSender.tracks(context)
-    }
-
-    LaunchedEffect(device, connected, castConnected, video?.uri, videos) {
-        while (true) {
-            if (!castConnected && connected && device != null) {
-                val status = withContext(Dispatchers.IO) { DlnaController.queryPlaybackStatus(device) }
-                if (status != null) {
-                    positionMs = status.positionMs
-                    if (status.durationMs > 0L) durationMs = status.durationMs
-                    playing = status.state.equals("PLAYING", true)
-                    val previousState = lastTransportState
-                    lastTransportState = status.state
-                    if (previousState.equals("PLAYING", true) && status.state.equals("STOPPED", true)) {
-                        val index = videos.indexOfFirst { it.id == video?.id }
-                        videos.getOrNull(index + 1)?.let { next ->
-                            onPlayVideo(next)
-                            positionMs = 0L
-                            durationMs = next.durationMs
-                        }
-                    }
-                }
-            }
-            delay(2000)
-        }
-    }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("‹", color = PrimaryText, fontSize = 28.sp, modifier = Modifier.clickable(onClick = onBack))
-            Column(Modifier.weight(1f)) {
-                Text("Remote", color = PrimaryText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text("Playback controls", color = MutedText, fontSize = 12.sp)
-            }
-        }
-
-        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(if (castConnected || connected) "CONNECTED TO" else "SELECTED DEVICE", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                Text(castName ?: device?.name ?: "No active device", color = PrimaryText, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (castConnected) "Google Cast" else if (connected) "DLNA · connected" else if (device != null) "DLNA · ready to cast" else "Choose a device to begin", color = Cyan, fontSize = 12.sp)
-                TextButton(onClick = onChangeDevice, modifier = Modifier.align(Alignment.Start)) {
-                    Text("Change device", color = Cyan)
-                }
-            }
-        }
-
-        Surface(color = PanelAlt, shape = RoundedCornerShape(16.dp)) {
-            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(68.dp).background(Color(0xFF0D1725), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Movie, null, tint = Cyan, modifier = Modifier.size(30.dp))
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(video?.name ?: "Nothing playing yet", color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(if (video != null) "Selected from Home" else "Select a video from Home", color = MutedText, fontSize = 12.sp)
-                }
-            }
-        }
-
-        Row(
-            Modifier.fillMaxWidth().background(PanelAlt, RoundedCornerShape(14.dp)).padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f).clickable { onChangeDevice() }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(24.dp))
-                Text("Device", color = PrimaryText, fontSize = 11.sp)
-            }
-            Column(Modifier.weight(1f).clickable { showPlaylist = true }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Movie, null, tint = PrimaryText, modifier = Modifier.size(24.dp))
-                Text("Playlist", color = PrimaryText, fontSize = 11.sp)
-            }
-            Column(Modifier.weight(1f).clickable { showSubtitlePicker = true }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Subtitles, null, tint = PrimaryText, modifier = Modifier.size(24.dp))
-                Text("Subtitle", color = PrimaryText, fontSize = 11.sp)
-            }
-            Column(Modifier.weight(1f).clickable { showAudioPicker = true }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Tune, null, tint = PrimaryText, modifier = Modifier.size(24.dp))
-                Text("Audio track", color = PrimaryText, fontSize = 11.sp)
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Column(
-                Modifier.size(250.dp).background(Color(0xFF35383D), RoundedCornerShape(125.dp)).padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Surface(
-                        modifier = Modifier.size(64.dp).clickable {
-                            if (castConnected) {
-                                val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) - 10_000L }.getOrDefault(0L).coerceAtLeast(0L)
-                                CastMediaSender.seek(context, pos)
-                            } else if (device != null) scope.launch { runCatching { withContext(Dispatchers.IO) { DlnaController.seek(device, 0L) } } }
-                        }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
-                    ) { Box(contentAlignment = Alignment.Center) { Text("⏮", color = PrimaryText, fontSize = 22.sp) } }
-                    Surface(
-                        modifier = Modifier.size(82.dp).clickable {
-                            playing = !playing
-                            if (castConnected) { if (playing) CastMediaSender.resume(context) else CastMediaSender.pause(context) }
-                            else if (device != null) scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { if (playing) DlnaController.resume(device) else DlnaController.pause(device) } }
-                                    .onFailure { notice = "Playback control failed: ${it.message ?: "receiver did not respond"}" }
-                            }
-                        }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
-                    ) { Box(contentAlignment = Alignment.Center) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = PrimaryText, modifier = Modifier.size(38.dp)) } }
-                    Surface(
-                        modifier = Modifier.size(64.dp).clickable {
-                            if (castConnected) {
-                                val pos = runCatching { (CastContext.getSharedInstance(context).sessionManager.currentCastSession?.remoteMediaClient?.approximateStreamPosition ?: 0L) + 10_000L }.getOrDefault(10_000L)
-                                CastMediaSender.seek(context, pos)
-                            } else if (device != null && video != null) scope.launch {
-                                runCatching { withContext(Dispatchers.IO) { DlnaController.seek(device, 10_000L) } }
-                                    .onFailure { notice = "Seek failed: ${it.message ?: "receiver did not respond"}" }
-                            }
-                        }, color = Color(0xFF41454B), shape = RoundedCornerShape(50)
-                    ) { Box(contentAlignment = Alignment.Center) { Text("⏭", color = PrimaryText, fontSize = 22.sp) } }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("−", color = PrimaryText, fontSize = 22.sp, modifier = Modifier.clickable { volume = (volume - 0.1f).coerceAtLeast(0f); if (castConnected) CastMediaSender.setVolume(context, volume.toDouble()) })
-            Slider(value = volume, onValueChange = { volume = it; if (castConnected) CastMediaSender.setVolume(context, it.toDouble()) }, modifier = Modifier.weight(1f), enabled = castConnected)
-            Text("+", color = PrimaryText, fontSize = 22.sp, modifier = Modifier.clickable { volume = (volume + 0.1f).coerceAtMost(1f); if (castConnected) CastMediaSender.setVolume(context, volume.toDouble()) })
-        }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Slider(
-                value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
-                onValueChange = { fraction -> positionMs = (durationMs * fraction).toLong() },
-                onValueChangeFinished = {
-                    if (durationMs > 0L) {
-                        val target = positionMs
-                        if (castConnected) CastMediaSender.seek(context, target)
-                        else if (device != null) scope.launch {
-                            runCatching { withContext(Dispatchers.IO) { DlnaController.seek(device, target) } }
-                                .onFailure { notice = "Seek failed: ${it.message ?: "receiver does not support seeking"}" }
-                        }
-                    }
-                },
-                enabled = durationMs > 0L && (castConnected || (connected && device != null)),
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatDuration(positionMs), color = MutedText, fontSize = 11.sp)
-                Text(formatDuration(durationMs), color = MutedText, fontSize = 11.sp)
-            }
-            Text(if (castConnected) "Google Cast · status from Cast session" else if (connected) "DLNA · receiver status sync every 2 seconds when supported" else "Connect to a receiver to sync playback", color = MutedText, fontSize = 10.sp)
-        }
-
-        TextButton(onClick = {
-            if (castConnected) CastMediaSender.stop(context)
-            if (device != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { DlnaController.stop(device) } }
-            notice = "Stop command sent."
-        }) { Text("Stop playback", color = MutedText) }
-        Spacer(Modifier.height(12.dp))
-    }
-
-    if (showPlaylist) {
-        AlertDialog(
-            onDismissRequest = { showPlaylist = false },
-            title = { Text("Playlist · ${videos.size} videos") },
-            text = {
-                if (videos.isEmpty()) Text("No videos found in your library.", color = MutedText)
-                else LazyColumn(Modifier.height(320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(videos, key = { it.id }) { item ->
-                        TextButton(onClick = {
-                            onPlayVideo(item)
-                            positionMs = 0L
-                            durationMs = item.durationMs
-                            showPlaylist = false
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text(item.name, color = PrimaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(formatDuration(item.durationMs), color = MutedText, fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showPlaylist = false }) { Text("Close") } }
-        )
-    }
-    if (showAudioPicker) {
-        val audioTracks = tracks.filter { it.type == MediaTrack.TYPE_AUDIO }
-        AlertDialog(
-            onDismissRequest = { showAudioPicker = false },
-            title = { Text("Audio track") },
-            text = {
-                if (!castConnected || audioTracks.isEmpty()) Text("The connected receiver has not reported selectable audio tracks.", color = MutedText)
-                else Column { audioTracks.forEach { track ->
-                    TextButton(onClick = {
-                        CastMediaSender.activateTrack(context, track.id, MediaTrack.TYPE_AUDIO)
-                        showAudioPicker = false
-                    }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Audio track ${track.id}" }) }
-                } }
-            },
-            confirmButton = { TextButton(onClick = { showAudioPicker = false }) { Text("Close") } }
-        )
-    }
-    if (showSubtitlePicker) {
-        val subtitleTracks = tracks.filter { it.type == MediaTrack.TYPE_TEXT }
-        AlertDialog(
-            onDismissRequest = { showSubtitlePicker = false },
-            title = { Text("Subtitles") },
-            text = {
-                Column {
-                    TextButton(onClick = {
-                        CastMediaSender.activateTrack(context, null, MediaTrack.TYPE_TEXT)
-                        showSubtitlePicker = false
-                    }) { Text("Off") }
-                    if (!castConnected || subtitleTracks.isEmpty()) {
-                        Text("The connected receiver has not reported selectable subtitle tracks.", color = MutedText)
-                    } else subtitleTracks.forEach { track ->
-                        TextButton(onClick = {
-                            CastMediaSender.activateTrack(context, track.id, MediaTrack.TYPE_TEXT)
-                            showSubtitlePicker = false
-                        }) { Text(listOfNotNull(track.name, track.language).joinToString(" · ").ifBlank { "Subtitle ${track.id}" }) }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showSubtitlePicker = false }) { Text("Close") } }
-        )
-    }
-    notice?.let { message ->
-        AlertDialog(
-            onDismissRequest = { notice = null },
-            title = { Text("Playback") },
-            text = { Text(message) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }
-        )
-    }
-}
-
 private fun hasVideoPermission(context: android.content.Context): Boolean {
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
     return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED ||
@@ -1138,7 +774,7 @@ private fun formatSize(bytes: Long): String = when {
     else -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
 }
 
-private fun formatDuration(ms: Long): String {
+internal fun formatDuration(ms: Long): String {
     val seconds = ms / 1000
     val hours = seconds / 3600
     val minutes = (seconds % 3600) / 60
