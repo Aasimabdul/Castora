@@ -10,18 +10,18 @@ def tap(label, cls=None):
             adb("shell","input","tap",str((x1+x2)//2),str((y1+y2)//2)); time.sleep(6); return True
     return False
 def report(step, ok=True):
-    crash = [l for l in adb("logcat","-d").splitlines() if "AndroidRuntime" in l][:12]
+    crash = [l for l in adb("logcat","-d").splitlines() if "FATAL EXCEPTION" in l or (" E " in l and "AndroidRuntime" in l)][:20]
     print(f"::notice title={step}::tapped={ok} crash={bool(crash)} screen={texts()[:600]}")
     if crash: print(f"::warning title={step} crash::" + "%0A".join(l[31:200] for l in crash))
     open(f"{step}.png","wb").write(subprocess.run(["adb","exec-out","screencap","-p"],capture_output=True).stdout)
 adb("shell","pm","grant","com.simbuild.castora","android.permission.READ_MEDIA_VIDEO")
 adb("push","clip.mp4","/sdcard/Movies/clip.mp4")
-adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file:///sdcard/Movies/clip.mp4")
+adb("shell","content","call","--uri","content://media","--method","scan_volume","--arg","external_primary")
 time.sleep(4); adb("logcat","-c")
 adb("shell","am","start","-n","com.simbuild.castora/.MainActivity"); time.sleep(8); report("1-home")
 report("2-devices", tap("Device"))
-report("3-castbutton", tap("Cast", "MediaRouteButton"))
-adb("shell","input","keyevent","4"); time.sleep(3); adb("shell","input","keyevent","4"); time.sleep(3)
+report("3-castbutton", tap("Cast. Disconnected"))
+adb("shell","am","force-stop","com.simbuild.castora"); adb("shell","am","start","-n","com.simbuild.castora/.MainActivity"); time.sleep(8)
 report("4-web", tap("New Tab · Web"))
 tap("Search or paste video link"); adb("shell","input","text","http://10.0.2.2:9000/page.html"); adb("shell","input","keyevent","66"); time.sleep(10); report("5-found")
 tap("Back"); time.sleep(3)
