@@ -19,3 +19,5 @@ adb("shell","am","start","-n","com.simbuild.castora/.MainActivity"); time.sleep(
 tap("Deny"); tap("New Tab · Web"); tap("__none__","android.widget.EditText"); adb("shell","input","text","x")
 adb("shell","input","keyevent","KEYCODE_MOVE_END"); [adb("shell","input","keyevent",*["67"]*40)]; adb("shell","input","text","http://10.0.2.2:9000/page.html"); tap("Go"); time.sleep(12); shot("b-web")
 tap("Cast video (1 found)"); time.sleep(5); shot("c-after")
+adb("shell","am","force-stop","com.simbuild.castora"); adb("shell","am","start","-n","com.simbuild.castora/.MainActivity"); time.sleep(8)
+tap("Movies"); tap("clip.mp4"); shot("d-remote")
