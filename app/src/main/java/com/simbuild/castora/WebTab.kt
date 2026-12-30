@@ -22,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,8 @@ internal fun WebTabScreen(onBack: () -> Unit, onCast: (LocalVideo) -> Unit) {
     val found = remember { mutableStateListOf<String>() }
     var showFound by remember { mutableStateOf(false) }
 
+    val focus = LocalFocusManager.current
+
     fun add(url: String) {
         if (url.startsWith("http") && url !in found && found.size < 30) found.add(url)
     }
@@ -52,6 +55,7 @@ internal fun WebTabScreen(onBack: () -> Unit, onCast: (LocalVideo) -> Unit) {
             else -> "https://$value"
         }
         address = url
+        focus.clearFocus() // closes the keyboard so the Cast button is visible
         webView?.loadUrl(url)
     }
     BackHandler { if (webView?.canGoBack() == true) webView?.goBack() else onBack() }
