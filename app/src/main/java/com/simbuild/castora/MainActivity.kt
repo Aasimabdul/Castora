@@ -167,6 +167,23 @@ private fun CastoraApp() {
     var showWebTab by remember { mutableStateOf(false) }
     var expandedFolder by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
+    val mediaPrefs = remember { context.getSharedPreferences("castora", Context.MODE_PRIVATE) }
+    var favoriteIds by remember { mutableStateOf(mediaPrefs.getStringSet("favorite_video_ids", emptySet())?.toSet() ?: emptySet()) }
+    var recentIds by remember { mutableStateOf(mediaPrefs.getString("recent_video_ids", "").orEmpty().split(",").filter { it.isNotBlank() }) }
+
+    fun toggleFavorite(video: LocalVideo) {
+        val key = video.id.toString()
+        val updated = if (key in favoriteIds) favoriteIds - key else favoriteIds + key
+        favoriteIds = updated
+        mediaPrefs.edit().putStringSet("favorite_video_ids", updated).apply()
+    }
+
+    fun recordRecent(video: LocalVideo) {
+        val key = video.id.toString()
+        val updated = (listOf(key) + recentIds.filterNot { it == key }).take(30)
+        recentIds = updated
+        mediaPrefs.edit().putString("recent_video_ids", updated.joinToString(",")).apply()
+    }
 
     BackHandler(enabled = showSettings || showRemote || showDevices || showWebTab) {
         when {
@@ -298,6 +315,7 @@ private fun CastoraApp() {
                 videos = videos,
                 onPlayVideo = { video ->
                     currentVideo = video
+                    recordRecent(video)
                     if (CastMediaSender.isConnected(context)) {
                         CastMediaSender.play(context, video)
                     } else {
@@ -326,6 +344,9 @@ private fun CastoraApp() {
             else -> LibraryScreen(
                 videos = videos,
                 loading = loading,
+                favoriteIds = favoriteIds,
+                recentIds = recentIds,
+                onToggleFavorite = { toggleFavorite(it) },
                 expandedFolder = expandedFolder,
                 onFolderClick = { folder ->
                     expandedFolder = if (expandedFolder == folder) null else folder
@@ -333,6 +354,7 @@ private fun CastoraApp() {
                 onSettingsClick = { showSettings = true },
                 onVideoClick = { video ->
                     currentVideo = video
+                    recordRecent(video)
                     val dlnaTarget = activeDlnaDevice
                     when {
                         dlnaTarget != null -> scope.launch {
@@ -449,6 +471,9 @@ private fun SettingsScreen(
 private fun LibraryScreen(
     videos: List<LocalVideo>,
     loading: Boolean,
+    favoriteIds: Set<String>,
+    recentIds: List<String>,
+    onToggleFavorite: (LocalVideo) -> Unit,
     expandedFolder: String?,
     onFolderClick: (String) -> Unit,
     onVideoClick: (LocalVideo) -> Unit,
@@ -456,7 +481,15 @@ private fun LibraryScreen(
     onSettingsClick: () -> Unit,
     onWebClick: () -> Unit
 ) {
-    val folders = remember(videos) { videos.groupBy { it.folder }.toSortedMap(String.CASE_INSENSITIVE_ORDER) }
+    var libraryFilter by remember { mutableStateOf("all") }
+    val visibleVideos = remember(videos, favoriteIds, recentIds, libraryFilter) {
+        when (libraryFilter) {
+            "favorites" -> videos.filter { it.id.toString() in favoriteIds }
+            "recent" -> recentIds.mapNotNull { id -> videos.firstOrNull { it.id.toString() == id } }
+            else -> videos
+        }
+    }
+    val folders = remember(visibleVideos) { visibleVideos.groupBy { it.folder }.toSortedMap(String.CASE_INSENSITIVE_ORDER) }
     Column(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -479,20 +512,31 @@ private fun LibraryScreen(
                 Text("›", color = MutedText, fontSize = 25.sp)
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("all" to "All videos", "favorites" to "★ Favourites", "recent" to "Recently cast").forEach { (filter, label) ->
+                Surface(
+                    modifier = Modifier.weight(1f).clickable { libraryFilter = filter },
+                    color = if (libraryFilter == filter) Cyan.copy(alpha = 0.18f) else Panel,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(label, modifier = Modifier.padding(horizontal = 6.dp, vertical = 11.dp), color = if (libraryFilter == filter) Cyan else MutedText, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text("Folders", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = PrimaryText)
-            Text("${folders.size} folders", fontSize = 12.sp, color = MutedText)
+            Text("${visibleVideos.size} videos · ${folders.size} folders", fontSize = 12.sp, color = MutedText)
         }
         if (loading) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Cyan)
             }
-        } else if (videos.isEmpty()) {
+        } else if (visibleVideos.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Default.Movie, null, tint = MutedText, modifier = Modifier.size(40.dp))
-                    Text("No videos found", color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    Text("Videos on this device will appear here.", color = MutedText, fontSize = 13.sp)
+                    Text(when { videos.isEmpty() -> "No videos found"; libraryFilter == "favorites" -> "No favourites yet"; else -> "No recent casts yet" }, color = PrimaryText, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    Text(when { videos.isEmpty() -> "Videos on this device will appear here."; libraryFilter == "favorites" -> "Tap ☆ on any video to save it here."; else -> "Videos you select for casting will appear here." }, color = MutedText, fontSize = 13.sp)
                 }
             }
         } else {
@@ -506,7 +550,7 @@ private fun LibraryScreen(
                     }
                     if (expandedFolder == folder) {
                         items(folderVideos, key = { it.id }) { video ->
-                            VideoRow(video, onClick = { onVideoClick(video) })
+                            VideoRow(video, isFavorite = video.id.toString() in favoriteIds, onFavoriteClick = { onToggleFavorite(video) }, onClick = { onVideoClick(video) })
                         }
                     }
                 }
@@ -547,7 +591,7 @@ private fun FolderRow(folder: String, count: Int, expanded: Boolean, onClick: ()
 }
 
 @Composable
-private fun VideoRow(video: LocalVideo, onClick: () -> Unit) {
+private fun VideoRow(video: LocalVideo, isFavorite: Boolean, onFavoriteClick: () -> Unit, onClick: () -> Unit) {
     Surface(modifier = Modifier.fillMaxWidth().padding(start = 12.dp).clickable(onClick = onClick), color = PanelAlt, shape = RoundedCornerShape(12.dp)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(56.dp, 44.dp).background(Color(0xFF0D1725), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
@@ -557,6 +601,7 @@ private fun VideoRow(video: LocalVideo, onClick: () -> Unit) {
                 Text(video.name, color = PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${formatSize(video.sizeBytes)} · ${formatDuration(video.durationMs)}", color = MutedText, fontSize = 11.sp)
             }
+            Text(if (isFavorite) "★" else "☆", color = Cyan, fontSize = 21.sp, modifier = Modifier.clickable(onClick = onFavoriteClick).padding(horizontal = 2.dp))
             Icon(Icons.Default.PlayArrow, null, tint = MutedText)
         }
     }
