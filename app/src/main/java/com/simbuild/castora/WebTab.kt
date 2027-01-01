@@ -1,6 +1,15 @@
 package com.simbuild.castora
 
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.content.pm.ActivityInfo
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -44,20 +53,24 @@ private const val MAX_SITES = 20
 internal fun WebTabScreen(onBack: () -> Unit, onCast: (LocalVideo) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE) }
-    var address by remember { mutableStateOf(HOME) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var pageTitle by remember { mutableStateOf("") }
-    var pageError by remember { mutableStateOf<String?>(null) }
+    var address by Session::webAddress
+    var webView by remember { mutableStateOf(Session.webView) }
+    var pageTitle by Session::webTitle
+    var pageError by Session::webError
     var bookmarks by remember { mutableStateOf(prefs.getString("web_bookmarks", "").orEmpty().split("\n").filter { it.startsWith("http") }.distinct()) }
     var recentSites by remember { mutableStateOf(prefs.getString("web_recent", "").orEmpty().split("\n").filter { it.startsWith("http") }.distinct()) }
-    val found = remember { mutableStateListOf<String>() }
+    val found = Session.webFound
+    var dimmed by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf<Pair<View, WebChromeClient.CustomViewCallback>?>(null) }
+    val mirror = needsMirroring(address)
     var showFound by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val isBookmarked = address in bookmarks
 
-    fun add(url: String) {
-        if ((url.startsWith("http://") || url.startsWith("https://")) && VIDEO_LINK.containsMatchIn(url) && url !in found && found.size < 40) found.add(url)
+    // Pages opened from inside the WebView are saved by it; reload the chips to match.
+    LaunchedEffect(address) {
+        recentSites = prefs.getString("web_recent", "").orEmpty().split("\n").filter { it.startsWith("http") }.distinct()
     }
     fun rememberSite(url: String) {
         if (!url.startsWith("http")) return
@@ -87,7 +100,41 @@ internal fun WebTabScreen(onBack: () -> Unit, onCast: (LocalVideo) -> Unit) {
         prefs.edit().putString("web_bookmarks", updated.joinToString("\n")).apply()
         Toast.makeText(context, if (url in updated) "Bookmark saved" else "Bookmark removed", Toast.LENGTH_SHORT).show()
     }
-    BackHandler { if (webView?.canGoBack() == true) webView?.goBack() else onBack() }
+    fun setImmersive(on: Boolean) {
+        val activity = context.findActivity() ?: return
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        if (on) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (!dimmed) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+    fun exitFullscreen() {
+        if (fullscreen != null) setImmersive(false)
+        fullscreen?.let { (view, callback) ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            callback.onCustomViewHidden()
+        }
+        fullscreen = null
+    }
+    BackHandler {
+        when {
+            fullscreen != null -> exitFullscreen()
+            webView?.canGoBack() == true -> webView?.goBack()
+            else -> onBack()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            exitFullscreen()
+            setScreenDimmed(context, false)
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.statusBars)
@@ -137,53 +184,60 @@ internal fun WebTabScreen(onBack: () -> Unit, onCast: (LocalVideo) -> Unit) {
         AndroidView(
             modifier = Modifier.fillMaxWidth().weight(1f),
             factory = { viewContext ->
-                WebView(viewContext).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-                    settings.mediaPlaybackRequiresUserGesture = true
-                    webChromeClient = WebChromeClient()
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                            val url = request.url.toString()
-                            if (VIDEO_LINK.containsMatchIn(url)) view.post { add(url) }
-                            return null
-                        }
-                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                            pageError = null
-                            found.clear()
-                            address = url
-                            rememberSite(url)
-                            add(url)
-                        }
-                        override fun onPageFinished(view: WebView, url: String) {
-                            pageTitle = view.title.orEmpty()
-                            view.evaluateJavascript(
-                                "Array.from(document.querySelectorAll('video,video source')).map(function(v){return v.currentSrc||v.src}).filter(Boolean).join('\\n')"
-                            ) { result ->
-                                result.trim('"').replace("\\\\n", "\n").split("\n").forEach { add(it) }
-                            }
-                        }
-                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                            if (request.isForMainFrame) pageError = error.description?.toString() ?: "Page failed to load"
-                        }
+                // A swappable context: dialogs need the Activity, but the WebView must not keep it alive.
+                val view = Session.webView?.also { (it.context as MutableContextWrapper).baseContext = viewContext }
+                    ?: createWebView(MutableContextWrapper(viewContext)).also { Session.webView = it }
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.webChromeClient = object : WebChromeClient() {
+                    override fun onShowCustomView(custom: View, callback: CustomViewCallback) {
+                        val root = viewContext.findActivity()?.window?.decorView as? ViewGroup ?: return callback.onCustomViewHidden()
+                        custom.setBackgroundColor(android.graphics.Color.BLACK)
+                        root.addView(custom, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                        fullscreen = custom to callback
+                        setImmersive(true)
                     }
-                    webView = this
-                    loadUrl(HOME)
+                    override fun onHideCustomView() { exitFullscreen() }
                 }
+                webView = view
+                view
             },
-            onRelease = { it.stopLoading(); it.destroy() }
+            // The WebView is kept for next time; only detach the screen-specific callbacks.
+            onRelease = {
+                it.webChromeClient = WebChromeClient()
+                (it.context as MutableContextWrapper).baseContext = it.context.applicationContext
+            }
         )
-        Button(
-            onClick = { showFound = true },
-            enabled = found.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)
-        ) {
-            Icon(Icons.Filled.Cast, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (found.isEmpty()) "No direct stream detected" else "Choose video to cast (${found.size})")
+        if (mirror) {
+            Text(
+                "This site can't send a video link to a TV. Mirror the screen, then play it here in full screen.",
+                color = MutedText, fontSize = 12.sp
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (mirror || found.isEmpty()) {
+                Button(
+                    onClick = { openScreenMirroring(context) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)
+                ) { Text("Mirror screen") }
+                OutlinedButton(
+                    onClick = {
+                        dimmed = !dimmed
+                        setScreenDimmed(context, dimmed)
+                    }
+                ) { Text(if (dimmed) "Brighten" else "Dim screen", color = PrimaryText) }
+            } else {
+                Button(
+                    onClick = { showFound = true },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night)
+                ) {
+                    Icon(Icons.Filled.Cast, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Choose video to cast (${found.size})")
+                }
+                OutlinedButton(onClick = { openScreenMirroring(context) }) { Text("Mirror", color = PrimaryText) }
+            }
         }
     }
     if (showFound) {
@@ -209,4 +263,66 @@ internal fun WebTabScreen(onBack: () -> Unit, onCast: (LocalVideo) -> Unit) {
             confirmButton = { TextButton(onClick = { showFound = false }) { Text("Close") } }
         )
     }
+}
+
+private fun addFound(url: String) {
+    val found = Session.webFound
+    if ((url.startsWith("http://") || url.startsWith("https://")) && VIDEO_LINK.containsMatchIn(url) &&
+        !needsMirroring(Session.webAddress) && url !in found && found.size < 40
+    ) found.add(url)
+}
+
+private fun saveRecent(context: Context, url: String) {
+    if (!url.startsWith("http")) return
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val old = prefs.getString("web_recent", "").orEmpty().split("\n").filter { it.startsWith("http") }
+    prefs.edit().putString("web_recent", (listOf(url) + old.filterNot { it == url }).distinct().take(MAX_SITES).joinToString("\n")).apply()
+}
+
+/** Built once per process. It only talks to [Session], so it can outlive the screen. */
+private fun createWebView(context: Context): WebView = WebView(context).apply {
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    settings.useWideViewPort = true
+    settings.loadWithOverviewMode = true
+    settings.mediaPlaybackRequiresUserGesture = true
+    // Direct download links that the page serves as video are castable too.
+    setDownloadListener { url, _, _, mimeType, _ ->
+        val playable = mimeType.orEmpty().let { it.startsWith("video/", true) || it.contains("mpegurl", true) }
+        val found = Session.webFound
+        if (playable && url.startsWith("http") && !needsMirroring(url) && url !in found && found.size < 40) found.add(url)
+    }
+    webViewClient = object : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url.toString()
+            if (VIDEO_LINK.containsMatchIn(url)) view.post { addFound(url) }
+            return null
+        }
+        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+            Session.webError = null
+            Session.webFound.clear()
+            Session.webAddress = url
+            saveRecent(view.context, url)
+            addFound(url)
+        }
+        // Sites such as YouTube change pages without a full load.
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            if (url.startsWith("http") && url != Session.webAddress) {
+                Session.webAddress = url
+                Session.webFound.clear()
+            }
+        }
+        override fun onPageFinished(view: WebView, url: String) {
+            Session.webTitle = view.title.orEmpty()
+            view.evaluateJavascript(
+                "Array.from(document.querySelectorAll('video,video source')).map(function(v){return v.currentSrc||v.src}).filter(Boolean).join('\\n')"
+            ) { result ->
+                result.trim('"').replace("\\\\n", "\n").split("\n").forEach { addFound(it) }
+            }
+        }
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) Session.webError = error.description?.toString() ?: "Page failed to load"
+        }
+    }
+    loadUrl(Session.webAddress)
 }

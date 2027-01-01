@@ -15,6 +15,8 @@
 - Cast volume control and audio/text-track selection when the receiver exposes those tracks.
 - Web video casting: detect compatible direct video URLs from page resources and HTML video elements. MP4/WebM and HLS (`.m3u` / `.m3u8`), DASH (`.mpd`), and Smooth Streaming (`.ism/manifest`) URLs are recognized, including query strings/fragments. Receiver and codec support still varies.
 - Casting keeps running with the screen off.
+- Going back or reopening the app keeps the selected TV, the video and the open web page. A bar on the library screen opens the remote again.
+- YouTube and similar streaming sites use **Mirror screen** (the phone's Smart View / Screen cast picker) instead of link detection, with a **Dim screen** button that lowers brightness while the screen stays on. Turning the screen off with the power button can stop mirroring and site playback; that is controlled by Android and the site.
 - A remote-first flow: selecting a video opens the remote screen; there is no separate local playback screen.
 - A **New Tab · Web** screen with search/address navigation, Google/YouTube/Archive quick links, persistent bookmarks, recent sites, browser back/forward/reload, and detected media streams.
 - Clearer feedback when pages fail to load or no direct video stream is detected. DRM-protected or login-bound services are not bypassed.
