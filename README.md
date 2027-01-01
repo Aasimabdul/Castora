@@ -13,7 +13,7 @@
 - Google Cast device picker through the official Cast SDK.
 - Initial media handoff and playback controls for supported receivers.
 - Cast volume control and audio/text-track selection when the receiver exposes those tracks.
-- Web video casting: browse to a page, and cast the video links it loads (not DRM sites such as YouTube or Netflix).
+- Web video casting: browse to a page and cast compatible direct video URLs detected from page resources or HTML video elements. Direct MP4/WebM and HLS (`.m3u` / `.m3u8`), DASH (`.mpd`), and Smooth Streaming (`.ism/manifest`) manifests are recognized even when query strings or URL fragments are present. DRM sites such as YouTube and Netflix are not supported as generic web streams.
 - Casting keeps running with the screen off.
 - A remote-first flow: selecting a video opens the remote screen; there is no separate local playback screen.
 - A **New Tab · Web** screen with an address/search bar, direct video-link navigation, and quick shortcuts for Google, YouTube, Wikipedia, Reddit, Instagram, and Facebook. Web playback depends on the website's Android WebView support; sites that block embedded playback may still require opening their own supported player.
