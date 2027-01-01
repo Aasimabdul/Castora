@@ -29,7 +29,13 @@ class CastService : Service() {
             @Suppress("DEPRECATION") Notification.Builder(this)
         }
         val stop = PendingIntent.getService(this, 1, Intent(this, CastService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
         startForeground(1, builder
+            .setContentIntent(open)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Castora is casting")
             .setContentText("Tap Stop when you are done")

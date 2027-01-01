@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -125,6 +126,9 @@ data class LocalVideo(
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Session.restore(applicationContext)
+        // Starting the Cast SDK here lets it resume an existing session straight away.
+        runCatching { CastContext.getSharedInstance(this) }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val theme = getSharedPreferences("castora", Context.MODE_PRIVATE).getString("theme", "dark") ?: "dark"
         applyPalette(theme)
@@ -153,19 +157,18 @@ private fun CastoraApp() {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var hasPermission by remember { mutableStateOf(hasVideoPermission(context)) }
     var permissionAsked by remember { mutableStateOf(false) }
-    var videos by remember { mutableStateOf<List<LocalVideo>>(emptyList()) }
-    var selectedVideo by remember { mutableStateOf<LocalVideo?>(null) }
-    var currentVideo by remember { mutableStateOf<LocalVideo?>(null) }
-    var activeDlnaDevice by remember { mutableStateOf<DlnaDevice?>(null) }
-    var dlnaConnected by remember { mutableStateOf(false) }
-    var showDevices by remember { mutableStateOf(false) }
-    var returnToRemoteAfterDeviceSelection by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    var videos by Session::videos
+    var currentVideo by Session::currentVideo
+    var activeDlnaDevice by Session::device
+    var dlnaConnected by Session::dlnaConnected
+    var showDevices by Session::showDevices
+    var returnToRemoteAfterDeviceSelection by Session::returnToRemote
+    var showSettings by Session::showSettings
     var appTheme by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("theme", "dark") ?: "dark") }
     var folderTree by remember { mutableStateOf(context.getSharedPreferences("castora", Context.MODE_PRIVATE).getString("folder_tree", null)) }
-    var showRemote by remember { mutableStateOf(false) }
-    var showWebTab by remember { mutableStateOf(false) }
-    var expandedFolder by remember { mutableStateOf<String?>(null) }
+    var showRemote by Session::showRemote
+    var showWebTab by Session::showWeb
+    var expandedFolder by Session::expandedFolder
     var loading by remember { mutableStateOf(false) }
     val mediaPrefs = remember { context.getSharedPreferences("castora", Context.MODE_PRIVATE) }
     var favoriteIds by remember { mutableStateOf(mediaPrefs.getStringSet("favorite_video_ids", emptySet())?.toSet() ?: emptySet()) }
@@ -183,6 +186,10 @@ private fun CastoraApp() {
         val updated = (listOf(key) + recentIds.filterNot { it == key }).take(30)
         recentIds = updated
         mediaPrefs.edit().putString("recent_video_ids", updated.joinToString(",")).apply()
+    }
+
+    BackHandler(enabled = !(showSettings || showRemote || showDevices || showWebTab)) {
+        context.findActivity()?.moveTaskToBack(true)
     }
 
     BackHandler(enabled = showSettings || showRemote || showDevices || showWebTab) {
@@ -230,9 +237,19 @@ private fun CastoraApp() {
         if (!hasPermission && !permissionAsked) requestMediaPermission()
     }
 
+    LaunchedEffect(currentVideo, activeDlnaDevice) { Session.save(context) }
+
+    // After a restart, ask the TV whether it is still playing.
+    LaunchedEffect(activeDlnaDevice) {
+        val target = activeDlnaDevice ?: return@LaunchedEffect
+        if (dlnaConnected) return@LaunchedEffect
+        val status = withContext(Dispatchers.IO) { runCatching { DlnaController.queryPlaybackStatus(target) }.getOrNull() }
+        if (status?.state.equals("PLAYING", true) || status?.state.equals("PAUSED_PLAYBACK", true)) dlnaConnected = true
+    }
+
     LaunchedEffect(hasPermission) {
         if (hasPermission) {
-            loading = true
+            loading = videos.isEmpty()
             videos = withContext(Dispatchers.IO) { queryVideos(context, folderTree) }
             loading = false
         }
@@ -294,6 +311,7 @@ private fun CastoraApp() {
             showWebTab -> WebTabScreen(onBack = { showWebTab = false }, onCast = { video ->
                 currentVideo = video
                 showWebTab = false
+                CastService.start(context.applicationContext)
                 val target = activeDlnaDevice
                 when {
                     CastMediaSender.isConnected(context) -> { CastMediaSender.play(context, video); showRemote = true }
@@ -341,7 +359,19 @@ private fun CastoraApp() {
                 }
             )
             !hasPermission -> PermissionScreen(onGrant = { requestMediaPermission() })
-            else -> LibraryScreen(
+            else -> Column(Modifier.fillMaxSize()) {
+            // Google Cast resumes its session a moment after launch, so keep checking.
+            var googleName by remember { mutableStateOf(CastMediaSender.connectedDeviceName(context)) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    googleName = CastMediaSender.connectedDeviceName(context)
+                    delay(1500)
+                }
+            }
+            val castName = googleName ?: activeDlnaDevice?.name
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            Box(Modifier.weight(1f).then(if (castName != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+            LibraryScreen(
                 videos = videos,
                 loading = loading,
                 favoriteIds = favoriteIds,
@@ -395,6 +425,25 @@ private fun CastoraApp() {
                 onDeviceClick = { showDevices = true },
                 onWebClick = { showWebTab = true }
             )
+            }
+            if (castName != null) {
+                Surface(
+                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 12.dp, vertical = 8.dp).clickable { showRemote = true },
+                    color = PanelAlt, shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Cast, null, tint = Cyan, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.size(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(currentVideo?.name ?: "Ready to cast", color = PrimaryText, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(castName, color = MutedText, fontSize = 11.sp, maxLines = 1)
+                        }
+                        Text("Remote", color = Cyan, fontSize = 12.sp)
+                    }
+                }
+            }
+            }
         }
     }
 }

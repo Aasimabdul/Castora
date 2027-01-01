@@ -12,6 +12,8 @@ import java.net.MulticastSocket
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 data class DlnaDevice(
     val name: String,
@@ -65,7 +67,7 @@ object DlnaDiscovery {
                 }.getOrDefault(emptyList())
                 val targets = interfaces.ifEmpty { listOfNotNull(runCatching { NetworkInterface.getByInetAddress(InetAddress.getLocalHost()) }.getOrNull()) }
 
-                targets.forEach { networkInterface ->
+                fun search() = targets.forEach { networkInterface ->
                     runCatching { socket.networkInterface = networkInterface }
                     SEARCH_TARGETS.forEach { target ->
                         val request = (
@@ -81,8 +83,15 @@ object DlnaDiscovery {
                     }
                 }
 
+                search()
+                var resendAt = System.currentTimeMillis() + 1_000
                 val deadline = System.currentTimeMillis() + timeoutMs
                 while (System.currentTimeMillis() < deadline) {
+                    // UDP searches and replies can be lost, so ask once more.
+                    if (System.currentTimeMillis() >= resendAt) {
+                        resendAt = Long.MAX_VALUE
+                        search()
+                    }
                     try {
                         val packet = DatagramPacket(buffer, buffer.size)
                         socket.receive(packet)
@@ -98,9 +107,16 @@ object DlnaDiscovery {
                 }
             }
 
-            return locations.mapNotNull { location ->
-                runCatching { readDeviceDescription(location) }.getOrNull()
+            // In parallel: one slow or dead device must not hold up the TV.
+            val pool = Executors.newFixedThreadPool(6)
+            val found = try {
+                locations.map { location ->
+                    pool.submit(Callable { runCatching { readDeviceDescription(location) }.getOrNull() })
+                }.mapNotNull { runCatching { it.get() }.getOrNull() }
+            } finally {
+                pool.shutdown()
             }
+            return found
                 .filter { it.controlUrl.isNotBlank() && it.serviceType.contains("AVTransport", true) }
                 .distinctBy { it.location }
                 .sortedBy { it.name.lowercase(Locale.ROOT) }
@@ -118,7 +134,8 @@ object DlnaDiscovery {
         try {
             val xml = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val parser = XmlPullParserFactory.newInstance().newPullParser().apply {
-                setInput(xml.reader())
+                // Some TVs send a byte-order mark or blank lines first, which the parser rejects.
+                setInput(xml.trimStart('\uFEFF', ' ', '\t', '\r', '\n').reader())
             }
             var inService = false
             var name = ""
@@ -126,6 +143,7 @@ object DlnaDiscovery {
             var serviceType = ""
             var controlPath = ""
             var currentServiceType = ""
+            var currentControlPath = ""
             var renderingPath = ""
             var renderingType = ""
             var tag = ""
@@ -137,6 +155,7 @@ object DlnaDiscovery {
                         if (tag == "service") {
                             inService = true
                             currentServiceType = ""
+                            currentControlPath = ""
                         }
                     }
                     XmlPullParser.TEXT -> {
@@ -146,21 +165,23 @@ object DlnaDiscovery {
                                 tag == "friendlyname" && name.isBlank() -> name = value
                                 tag == "manufacturer" && manufacturer.isBlank() -> manufacturer = value
                                 inService && tag == "servicetype" -> currentServiceType = value
-                                inService && tag == "controlurl" &&
-                                    currentServiceType.contains("AVTransport", true) -> {
-                                    serviceType = currentServiceType
-                                    controlPath = value
-                                }
-                                inService && tag == "controlurl" &&
-                                    currentServiceType.contains("RenderingControl", true) -> {
-                                    renderingType = currentServiceType
-                                    renderingPath = value
-                                }
+                                inService && tag == "controlurl" -> currentControlPath = value
                             }
                         }
                     }
                     XmlPullParser.END_TAG -> {
-                        if (parser.name.equals("service", true)) inService = false
+                        // The order of the fields inside <service> is not the same on every TV.
+                        if (parser.name.equals("service", true)) {
+                            if (currentServiceType.contains("AVTransport", true)) {
+                                serviceType = currentServiceType
+                                controlPath = currentControlPath
+                            } else if (currentServiceType.contains("RenderingControl", true)) {
+                                renderingType = currentServiceType
+                                renderingPath = currentControlPath
+                            }
+                            inService = false
+                        }
+                        tag = ""
                     }
                 }
                 parser.next()
