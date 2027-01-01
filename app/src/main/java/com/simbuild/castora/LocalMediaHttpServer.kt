@@ -149,11 +149,16 @@ object LocalMediaHttpServer {
 internal fun mimeOf(context: Context, video: LocalVideo): String =
     context.contentResolver.getType(video.uri) ?: webMime(video.uri.toString())
 
-internal fun webMime(url: String): String = when (url.substringBefore('?').substringAfterLast('.').lowercase()) {
-    "m3u8" -> "application/x-mpegURL"
-    "mpd" -> "application/dash+xml"
-    "webm" -> "video/webm"
-    "mkv" -> "video/x-matroska"
-    "mov" -> "video/quicktime"
-    else -> "video/mp4"
+internal fun webMime(url: String): String {
+    val path = runCatching { Uri.parse(url).path.orEmpty() }.getOrDefault(url.substringBefore('?'))
+    return when {
+        path.endsWith(".m3u8", true) || path.endsWith(".m3u", true) ->
+            "application/vnd.apple.mpegurl"
+        path.endsWith(".mpd", true) -> "application/dash+xml"
+        path.endsWith(".ism/manifest", true) -> "application/vnd.ms-sstr+xml"
+        path.endsWith(".webm", true) -> "video/webm"
+        path.endsWith(".mkv", true) -> "video/x-matroska"
+        path.endsWith(".mov", true) -> "video/quicktime"
+        else -> "video/mp4"
+    }
 }
