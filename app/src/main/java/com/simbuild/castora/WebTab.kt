@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
-private val VIDEO_LINK = Regex("\\.(mp4|m4v|webm|mkv|mov|m3u8|mpd)(\\?|$)", RegexOption.IGNORE_CASE)
+private val VIDEO_LINK = Regex("\\.(mp4|m4v|webm|mkv|mov|m3u8|mpd|m3u)(?:[?#].*)?$|\\.ism/manifest(?:[?#].*)?$", RegexOption.IGNORE_CASE)
 private const val HOME = "https://www.google.com"
 
 /** A small browser that lists the video links a page loads, so they can be sent to the TV. */
