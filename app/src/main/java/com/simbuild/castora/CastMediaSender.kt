@@ -22,13 +22,20 @@ object CastMediaSender {
         }.getOrNull() ?: return false
         val remoteClient = session.remoteMediaClient ?: return false
         val streamUrl = LocalMediaHttpServer.urlFor(context, video)
-        val mimeType = mimeOf(context, video)
+        require(streamUrl.startsWith("http://") || streamUrl.startsWith("https://")) {
+            "This receiver needs an HTTP(S) media URL."
+        }
+        val mimeType = mimeOf(context, video).ifBlank { "video/mp4" }
+        val path = runCatching { android.net.Uri.parse(streamUrl).path.orEmpty() }.getOrDefault(streamUrl)
+        val isAdaptiveManifest = path.endsWith(".m3u8", true) ||
+            path.endsWith(".mpd", true) || path.endsWith(".ism/manifest", true)
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
             putString(MediaMetadata.KEY_TITLE, video.name)
+            putString(MediaMetadata.KEY_SUBTITLE, "Castora")
         }
         val mediaInfo = MediaInfo.Builder(streamUrl)
             .setContentType(mimeType)
-            .setStreamType(MediaInfo.STREAM_TYPE_BUFFERED)
+            .setStreamType(if (isAdaptiveManifest) MediaInfo.STREAM_TYPE_LIVE else MediaInfo.STREAM_TYPE_BUFFERED)
             .setMetadata(metadata)
             .build()
         remoteClient.load(mediaInfo, true)
